@@ -77,6 +77,14 @@ interface OverviewData {
     delivery_status: string;
     created_at: string;
   }[];
+  contactInquiries?: {
+    id: number;
+    name: string;
+    email: string;
+    phone: string | null;
+    message: string;
+    created_at: string;
+  }[];
   monthlySeries?: {
     month: string;
     paidKes: number;
@@ -116,7 +124,7 @@ const SIDEBAR_ITEMS: { id: AdminTab; label: string; icon: React.ComponentType<{ 
   { id: "inventory", label: "Stock & SKUs", icon: Tag },
   { id: "orders", label: "Orders", icon: ShoppingCart },
   { id: "customers", label: "Customers", icon: Users },
-  { id: "notifications", label: "Notifications", icon: Mail },
+  { id: "notifications", label: "Inquiries & Logs", icon: Mail },
   { id: "settings", label: "Settings", icon: SettingsIcon },
 ];
 
@@ -1569,29 +1577,89 @@ export function AdminClient() {
                 </div>
               )}
 
-              {/* NOTIFICATIONS TAB */}
+              {/* NOTIFICATIONS & INQUIRIES TAB */}
               {tab === "notifications" && overview && (
-                <div className="rounded-sm bg-white border border-[#EAE6DC] p-6 space-y-4">
-                  <h2 className="font-serif text-2xl font-semibold text-[#102D25]">
-                    Order Email Dispatch Log
-                  </h2>
-                  {overview.recentEmails.length === 0 ? (
-                    <p className="text-sm text-[#242822]/70">No order notifications dispatched yet.</p>
-                  ) : (
-                    <div className="divide-y divide-[#F2EFE8] text-xs">
-                      {overview.recentEmails.map((em) => (
-                        <div key={em.id} className="py-3.5 flex items-center justify-between gap-4">
-                          <div>
-                            <p className="font-semibold text-[#102D25]">{em.subject}</p>
-                            <p className="text-[#242822]/65">Recipient: {em.recipient_email}</p>
-                          </div>
-                          <span className="rounded-sm bg-[#FAF8F1] border border-[#EAE6DC] px-3 py-1 font-semibold text-[#173F32]">
-                            {em.delivery_status}
-                          </span>
-                        </div>
-                      ))}
+                <div className="space-y-6">
+                  <div className="rounded-sm bg-white border border-[#EAE6DC] p-6 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h2 className="font-serif text-2xl font-semibold text-[#102D25]">
+                          Customer Contact Inquiries
+                        </h2>
+                        <p className="text-xs text-[#242822]/65">
+                          All messages submitted from the storefront contact form (routed to pmaina180@gmail.com &amp; dennismugo40@gmail.com when SMTP/Resend is configured).
+                        </p>
+                      </div>
+                      <span className="rounded-sm bg-[#173F32] text-[#FAF8F1] px-3 py-1 text-xs font-bold">
+                        {overview.contactInquiries?.length ?? 0} total
+                      </span>
                     </div>
-                  )}
+
+                    {!overview.contactInquiries || overview.contactInquiries.length === 0 ? (
+                      <p className="text-sm text-[#242822]/70">No contact inquiries received yet.</p>
+                    ) : (
+                      <div className="divide-y divide-[#F2EFE8]">
+                        {overview.contactInquiries.map((inq) => (
+                          <div key={inq.id} className="py-4 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2 text-sm">
+                                <span className="font-semibold text-[#102D25]">{inq.name}</span>
+                                <a
+                                  href={`mailto:${inq.email}`}
+                                  className="text-xs font-medium text-[#173F32] underline"
+                                >
+                                  {inq.email}
+                                </a>
+                                {inq.phone && (
+                                  <span className="text-xs text-[#242822]/70">· {inq.phone}</span>
+                                )}
+                              </div>
+                              <span
+                                className="text-[11px] text-[#242822]/55"
+                                suppressHydrationWarning
+                              >
+                                {new Date(
+                                  inq.created_at.endsWith("Z")
+                                    ? inq.created_at
+                                    : `${inq.created_at}Z`
+                                ).toLocaleString("en-KE", {
+                                  timeZone: "Africa/Nairobi",
+                                  dateStyle: "medium",
+                                  timeStyle: "short",
+                                })}
+                              </span>
+                            </div>
+                            <p className="rounded-sm bg-[#FAF8F1] border border-[#EAE6DC] px-3.5 py-2.5 text-sm text-[#242822] whitespace-pre-wrap">
+                              {inq.message}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="rounded-sm bg-white border border-[#EAE6DC] p-6 space-y-4">
+                    <h2 className="font-serif text-2xl font-semibold text-[#102D25]">
+                      Email Dispatch Log
+                    </h2>
+                    {overview.recentEmails.length === 0 ? (
+                      <p className="text-sm text-[#242822]/70">No emails dispatched yet.</p>
+                    ) : (
+                      <div className="divide-y divide-[#F2EFE8] text-xs">
+                        {overview.recentEmails.map((em) => (
+                          <div key={em.id} className="py-3.5 flex items-center justify-between gap-4">
+                            <div>
+                              <p className="font-semibold text-[#102D25]">{em.subject}</p>
+                              <p className="text-[#242822]/65">Recipient: {em.recipient_email}</p>
+                            </div>
+                            <span className="rounded-sm bg-[#FAF8F1] border border-[#EAE6DC] px-3 py-1 font-semibold text-[#173F32]">
+                              {em.delivery_status}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 

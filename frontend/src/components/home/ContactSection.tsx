@@ -143,7 +143,7 @@ export function ContactSection({ settings }: { settings: StoreSettings }) {
                   id="contact-message"
                   name="message"
                   required
-                  minLength={10}
+                  minLength={3}
                   rows={4}
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}

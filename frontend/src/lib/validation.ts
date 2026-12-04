@@ -108,5 +108,5 @@ export const contactSchema = z.object({
   name: z.string().trim().min(2, "Please enter your name").max(120),
   email: z.string().trim().email("Please enter a valid email address"),
   phone: z.string().trim().max(30).optional().default(""),
-  message: z.string().trim().min(10, "Please enter a message of at least 10 characters").max(2000),
+  message: z.string().trim().min(3, "Please enter a message of at least 3 characters").max(2000),
 });

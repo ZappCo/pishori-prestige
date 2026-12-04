@@ -40,7 +40,13 @@ export async function GET(req: Request) {
       .all();
 
     const recentEmails = db
-      .prepare("SELECT * FROM email_logs ORDER BY id DESC LIMIT 10")
+      .prepare("SELECT * FROM email_logs ORDER BY id DESC LIMIT 25")
+      .all();
+
+    const contactInquiries = db
+      .prepare(
+        "SELECT id, name, email, phone, message, created_at FROM contact_inquiries ORDER BY id DESC LIMIT 50"
+      )
       .all();
 
     // Monthly series from actual orders (Jan-Dec of current year)
@@ -118,6 +124,7 @@ export async function GET(req: Request) {
       },
       lowStockVariations,
       recentEmails,
+      contactInquiries,
       monthlySeries,
       topProducts: topFromOrders.length > 0 ? topFromOrders : catalogFallback,
       countyBreakdown,

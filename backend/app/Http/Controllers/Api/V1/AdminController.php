@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Models\ContactInquiry;
 use App\Models\EmailLog;
 use App\Models\Order;
 use App\Models\Product;
@@ -48,7 +49,8 @@ class AdminController extends Controller
                 'productName' => $v->product?->name ?? '',
             ]);
 
-        $recentEmails = EmailLog::query()->orderByDesc('id')->limit(10)->get();
+        $recentEmails = EmailLog::query()->orderByDesc('id')->limit(25)->get();
+        $contactInquiries = ContactInquiry::query()->orderByDesc('id')->limit(50)->get();
 
         $months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
         $ordersThisYear = Order::query()
@@ -103,6 +105,7 @@ class AdminController extends Controller
             ],
             'lowStockVariations' => $lowStock,
             'recentEmails' => $recentEmails,
+            'contactInquiries' => $contactInquiries,
             'monthlySeries' => $monthlySeries,
             'topProducts' => $topProducts,
             'countyBreakdown' => $countyBreakdown,

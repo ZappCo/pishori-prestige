@@ -77,7 +77,7 @@ class CatalogController extends Controller
             'name' => ['required', 'string', 'min:2', 'max:160'],
             'email' => ['required', 'email', 'max:191'],
             'phone' => ['nullable', 'string', 'max:40'],
-            'message' => ['required', 'string', 'min:10', 'max:2000'],
+            'message' => ['required', 'string', 'min:3', 'max:2000'],
         ]);
 
         $name = trim($validated['name']);
