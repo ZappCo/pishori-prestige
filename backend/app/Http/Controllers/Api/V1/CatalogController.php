@@ -71,7 +71,7 @@ class CatalogController extends Controller
         ]);
     }
 
-    public function submitContact(Request $request): JsonResponse
+    public function submitContact(Request $request, \App\Services\OrderEmailService $emailer): JsonResponse
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'min:2', 'max:160'],
@@ -80,12 +80,19 @@ class CatalogController extends Controller
             'message' => ['required', 'string', 'min:10', 'max:2000'],
         ]);
 
+        $name = trim($validated['name']);
+        $email = strtolower(trim($validated['email']));
+        $phone = $validated['phone'] ?? '';
+        $message = trim($validated['message']);
+
         ContactInquiry::query()->create([
-            'name' => trim($validated['name']),
-            'email' => strtolower(trim($validated['email'])),
-            'phone' => $validated['phone'] ?? '',
-            'message' => trim($validated['message']),
+            'name' => $name,
+            'email' => $email,
+            'phone' => $phone,
+            'message' => $message,
         ]);
+
+        $emailer->sendContactInquiry($name, $email, $phone, $message);
 
         return response()->json([
             'ok' => true,

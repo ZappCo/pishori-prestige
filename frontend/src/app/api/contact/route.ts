@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
+import { sendContactInquiryEmail } from "@/lib/email/mailer";
 import { contactSchema } from "@/lib/validation";
 import { proxyToLaravelIfConfigured } from "@/lib/api/laravel-bridge";
 
@@ -13,10 +14,18 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid submission" }, { status: 400 });
     }
 
+    const emailLower = parsed.data.email.toLowerCase();
     const db = getDb();
     db.prepare(
       "INSERT INTO contact_inquiries (name, email, phone, message) VALUES (?, ?, ?, ?)"
-    ).run(parsed.data.name, parsed.data.email.toLowerCase(), parsed.data.phone || "", parsed.data.message);
+    ).run(parsed.data.name, emailLower, parsed.data.phone || "", parsed.data.message);
+
+    await sendContactInquiryEmail({
+      name: parsed.data.name,
+      email: emailLower,
+      phone: parsed.data.phone || "",
+      message: parsed.data.message,
+    });
 
     return NextResponse.json({ ok: true, message: "Your inquiry has been received. Our team will respond shortly." });
   } catch (err) {

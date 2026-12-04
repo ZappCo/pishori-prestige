@@ -52,4 +52,45 @@ class OrderEmailService
             'delivery_status' => $status,
         ]);
     }
+
+    public function sendContactInquiry(string $name, string $email, string $phone, string $messageBody): void
+    {
+        $configured = env('CONTACT_RECIPIENTS', 'pmaina180@gmail.com,dennismugo40@gmail.com');
+        $recipients = array_values(array_filter(array_map('trim', explode(',', (string) $configured))));
+        if ($recipients === []) {
+            $recipients = ['pmaina180@gmail.com', 'dennismugo40@gmail.com'];
+        }
+
+        $subject = "Pishori Prestige Contact Inquiry from {$name}";
+        $fullBody = implode("\n", [
+            'New customer contact form submission on Pishori Prestige:',
+            '',
+            "Name: {$name}",
+            "Email: {$email}",
+            'Phone: ' . ($phone !== '' ? $phone : 'Not provided'),
+            '',
+            'Message:',
+            $messageBody,
+        ]);
+
+        $status = 'logged_no_mailer';
+        if (config('mail.default') && config('mail.mailers.smtp.host')) {
+            try {
+                Mail::raw($fullBody, function ($message) use ($recipients, $email, $subject) {
+                    $message->to($recipients)->replyTo($email)->subject($subject);
+                });
+                $status = 'sent';
+            } catch (Throwable) {
+                $status = 'failed_smtp';
+            }
+        }
+
+        EmailLog::query()->create([
+            'order_id' => null,
+            'recipient_email' => implode(', ', $recipients),
+            'subject' => $subject,
+            'body_preview' => mb_substr($fullBody, 0, 600),
+            'delivery_status' => $status,
+        ]);
+    }
 }
