@@ -1,0 +1,34 @@
+{
+  "name": "pishori-prestige/backend",
+  "type": "project",
+  "description": "Pishori Prestige Laravel REST API with MySQL, Firebase Google OAuth verification, and M-Pesa Daraja integration.",
+  "require": {
+    "php": "^8.2",
+    "firebase/php-jwt": "^6.10",
+    "laravel/framework": "^11.0",
+    "laravel/sanctum": "^4.0"
+  },
+  "require-dev": {
+    "phpunit/phpunit": "^11.0"
+  },
+  "autoload": {
+    "psr-4": {
+      "App\\": "app/",
+      "Database\\Factories\\": "database/factories/",
+      "Database\\Seeders\\": "database/seeders/"
+    }
+  },
+  "autoload-dev": {
+    "psr-4": {
+      "Tests\\": "tests/"
+    }
+  },
+  "scripts": {
+    "post-autoload-dump": [
+      "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
+      "@php artisan package:discover --ansi"
+    ]
+  },
+  "minimum-stability": "stable",
+  "prefer-stable": true
+}
