@@ -29,7 +29,7 @@ export async function POST(req: Request) {
       d.sku,
       d.priceKes,
       d.stockQuantity,
-      d.isAvailable ? 1 : 0,
+      1,
       d.imageUrl,
       d.sortOrder
     );

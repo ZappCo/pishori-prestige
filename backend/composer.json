@@ -1,11 +1,10 @@
 {
   "name": "pishori-prestige/backend",
   "type": "project",
-  "description": "Pishori Prestige Laravel REST API with MySQL, Firebase Google OAuth verification, and M-Pesa Daraja integration.",
+  "description": "Pishori Prestige Laravel REST API with MySQL and email/password authentication.",
   "require": {
     "php": "^8.2",
-    "firebase/php-jwt": "^6.10",
-    "laravel/framework": "^11.0",
+    "laravel/framework": "^12.0",
     "laravel/sanctum": "^4.0"
   },
   "require-dev": {

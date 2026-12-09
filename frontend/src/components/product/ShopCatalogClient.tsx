@@ -191,20 +191,11 @@ export function ShopCatalogClient({ products }: { products: Product[] }) {
                             {activeVar.sku}
                           </span>
                         </div>
-                        <span
-                          className={`inline-flex items-center gap-1 text-xs font-semibold ${
-                            activeVar.isAvailable ? "text-[#173F32]" : "text-[#9E2A2B]"
-                          }`}
-                        >
-                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                          {activeVar.isAvailable ? "In Stock" : "Out of Stock"}
-                        </span>
                       </div>
 
                       <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
-                          disabled={!activeVar.isAvailable}
                           onClick={() => addItem(product, activeVar, 1, true)}
                           className="min-h-11 inline-flex items-center justify-center gap-1.5 rounded-sm bg-[#173F32] hover:bg-[#102D25] text-[#FAF8F1] text-xs font-bold uppercase tracking-wider px-3 py-2.5 transition-colors disabled:opacity-50 cursor-pointer"
                         >

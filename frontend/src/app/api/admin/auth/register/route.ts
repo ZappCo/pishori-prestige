@@ -65,11 +65,7 @@ export async function POST(req: Request) {
           { status: 403 }
         );
       }
-    } else if (
-      adminCountRow.c > 0 &&
-      process.env.NODE_ENV === "production" &&
-      process.env.AUTH_BYPASS_DEMO !== "true"
-    ) {
+    } else if (adminCountRow.c > 0) {
       return NextResponse.json(
         { error: "Admin registration is closed. Set ADMIN_REGISTRATION_KEY to invite additional admins." },
         { status: 403 }
@@ -89,14 +85,11 @@ export async function POST(req: Request) {
     }
 
     const passwordHash = hashPassword(parsed.data.password);
-    const localUid = `admin-pwd-${crypto.randomUUID()}`;
 
-    const res = db
-      .prepare(
-        `INSERT INTO users (google_uid, email, name, password_hash, role)
-         VALUES (?, ?, ?, ?, 'admin')`
-      )
-      .run(localUid, email, parsed.data.name, passwordHash);
+    const hasLegacyUid = (db.prepare("PRAGMA table_info(users)").all() as { name: string }[]).some((column) => column.name === "google_uid");
+    const res = hasLegacyUid
+      ? db.prepare("INSERT INTO users (google_uid, email, name, password_hash, role) VALUES (?, ?, ?, ?, 'admin')").run(crypto.randomUUID(), email, parsed.data.name, passwordHash)
+      : db.prepare("INSERT INTO users (email, name, password_hash, role) VALUES (?, ?, ?, 'admin')").run(email, parsed.data.name, passwordHash);
 
     const user = getUserById(Number(res.lastInsertRowid))!;
     const token = await createSessionToken({

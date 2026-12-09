@@ -15,6 +15,7 @@ use App\Services\OrderEmailService;
 use App\Support\DtoMapper;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class AdminController extends Controller
@@ -33,21 +34,6 @@ class AdminController extends Controller
         $completedOrders = Order::query()->where('status', 'Delivered')->count();
         $cancelledOrders = Order::query()->where('status', 'Cancelled')->count();
         $totalCustomers = User::query()->where('role', 'customer')->count();
-
-        $lowStock = ProductVariation::query()
-            ->with('product')
-            ->where('stock_quantity', '<=', 20)
-            ->orderBy('stock_quantity')
-            ->get()
-            ->map(fn (ProductVariation $v) => [
-                'id' => $v->id,
-                'sku' => $v->sku,
-                'weightLabel' => $v->weight_label,
-                'stockQuantity' => $v->stock_quantity,
-                'priceKes' => $v->price_kes,
-                'imageUrl' => $v->image_url,
-                'productName' => $v->product?->name ?? '',
-            ]);
 
         $recentEmails = EmailLog::query()->orderByDesc('id')->limit(25)->get();
         $contactInquiries = ContactInquiry::query()->orderByDesc('id')->limit(50)->get();
@@ -82,7 +68,6 @@ class AdminController extends Controller
                 'imageUrl' => $v->image_url,
                 'totalSold' => 0,
                 'totalRevenueKes' => 0,
-                'stockQuantity' => $v->stock_quantity,
             ]);
 
         $countyBreakdown = Order::query()
@@ -101,9 +86,7 @@ class AdminController extends Controller
                 'completedOrders' => $completedOrders,
                 'cancelledOrders' => $cancelledOrders,
                 'totalCustomers' => $totalCustomers,
-                'lowStockCount' => $lowStock->count(),
             ],
-            'lowStockVariations' => $lowStock,
             'recentEmails' => $recentEmails,
             'contactInquiries' => $contactInquiries,
             'monthlySeries' => $monthlySeries,
@@ -136,23 +119,45 @@ class AdminController extends Controller
             'benefits' => ['sometimes', 'array'],
             'faqs' => ['sometimes', 'array'],
             'galleryImages' => ['sometimes', 'array'],
+            'initialVariation' => ['required', 'array'],
+            'initialVariation.weightLabel' => ['required', 'string', 'max:40'],
+            'initialVariation.weightKg' => ['required', 'numeric', 'gt:0'],
+            'initialVariation.sku' => ['required', 'string', 'max:60', 'unique:product_variations,sku'],
+            'initialVariation.priceKes' => ['required', 'integer', 'min:1'],
+            'initialVariation.stockQuantity' => ['sometimes', 'integer', 'min:0'],
             'featured' => ['sometimes', 'boolean'],
             'isActive' => ['sometimes', 'boolean'],
         ]);
 
-        $product = Product::query()->create([
-            'name' => $validated['name'],
-            'slug' => $validated['slug'],
-            'subtitle' => $validated['subtitle'] ?? '',
-            'description' => $validated['description'],
-            'origin_note' => $validated['originNote'] ?? '',
-            'storage_info' => $validated['storageInfo'] ?? '',
-            'benefits_json' => $validated['benefits'] ?? [],
-            'faqs_json' => $validated['faqs'] ?? [],
-            'gallery_images_json' => $validated['galleryImages'] ?? [],
-            'featured' => (bool) ($validated['featured'] ?? true),
-            'is_active' => (bool) ($validated['isActive'] ?? true),
-        ]);
+        $product = DB::transaction(function () use ($validated) {
+            $product = Product::query()->create([
+                'name' => $validated['name'],
+                'slug' => $validated['slug'],
+                'subtitle' => $validated['subtitle'] ?? '',
+                'description' => $validated['description'],
+                'origin_note' => $validated['originNote'] ?? '',
+                'storage_info' => $validated['storageInfo'] ?? '',
+                'benefits_json' => $validated['benefits'] ?? [],
+                'faqs_json' => $validated['faqs'] ?? [],
+                'gallery_images_json' => $validated['galleryImages'] ?? [],
+                'featured' => (bool) ($validated['featured'] ?? true),
+                'is_active' => (bool) ($validated['isActive'] ?? true),
+            ]);
+
+            $variation = $validated['initialVariation'];
+            $product->variations()->create([
+                'weight_label' => $variation['weightLabel'],
+                'weight_kg' => $variation['weightKg'],
+                'sku' => $variation['sku'],
+                'price_kes' => $variation['priceKes'],
+                'stock_quantity' => $variation['stockQuantity'] ?? 0,
+                'is_available' => true,
+                'image_url' => ($validated['galleryImages'][0] ?? '/images/pishori-pouch-pack.jpg'),
+                'sort_order' => 1,
+            ]);
+
+            return $product;
+        });
 
         return response()->json(['id' => $product->id, 'products' => $this->products()->getData(true)['products']], 201);
     }
@@ -239,7 +244,7 @@ class AdminController extends Controller
             'weightKg' => ['required', 'numeric', 'gt:0'],
             'sku' => ['required', 'string', 'max:60', 'unique:product_variations,sku'],
             'priceKes' => ['required', 'integer', 'min:1'],
-            'stockQuantity' => ['required', 'integer', 'min:0'],
+            'stockQuantity' => ['sometimes', 'integer', 'min:0'],
             'isAvailable' => ['sometimes', 'boolean'],
             'imageUrl' => ['required', 'string', 'max:512'],
             'sortOrder' => ['sometimes', 'integer', 'min:0'],
@@ -251,8 +256,8 @@ class AdminController extends Controller
             'weight_kg' => $validated['weightKg'],
             'sku' => $validated['sku'],
             'price_kes' => $validated['priceKes'],
-            'stock_quantity' => $validated['stockQuantity'],
-            'is_available' => (bool) ($validated['isAvailable'] ?? true),
+            'stock_quantity' => $validated['stockQuantity'] ?? 0,
+            'is_available' => true,
             'image_url' => $validated['imageUrl'],
             'sort_order' => $validated['sortOrder'] ?? 0,
         ]);
@@ -340,9 +345,6 @@ class AdminController extends Controller
             return response()->json(['error' => 'Order not found'], 404);
         }
 
-        $settings = StoreSetting::allAsMap();
-        $onlinePaymentsEnforced =
-            ($settings['mpesa_enabled'] ?? 'false') === 'true' && $order->payment_provider !== 'pilot';
 
         $previousPaymentStatus = $order->payment_status;
         $nextPaymentStatus = $validated['paymentStatus'] ?? $order->payment_status;
@@ -359,38 +361,11 @@ class AdminController extends Controller
             $nextStatus = 'Pending Payment';
         }
 
-        $transitioningToPaid =
-            ($nextStatus === 'Paid' || $nextPaymentStatus === 'paid') && $previousPaymentStatus !== 'paid';
-
-        if ($transitioningToPaid && $onlinePaymentsEnforced) {
-            return response()->json([
-                'error' => 'Orders using online payment gateways can only transition to Paid via verified provider confirmation.',
-            ], 400);
-        }
-
-        $markingPaidNow = $previousPaymentStatus !== 'paid' && $nextPaymentStatus === 'paid';
-        $revertingPaidNow = $previousPaymentStatus === 'paid' && in_array($nextPaymentStatus, ['unpaid', 'pending', 'failed'], true);
-
-        \Illuminate\Support\Facades\DB::transaction(function () use ($order, $nextStatus, $nextPaymentStatus, $markingPaidNow, $revertingPaidNow) {
+        \Illuminate\Support\Facades\DB::transaction(function () use ($order, $nextStatus, $nextPaymentStatus) {
             $order->update([
                 'status' => $nextStatus,
                 'payment_status' => $nextPaymentStatus,
             ]);
-
-            if ($markingPaidNow || $revertingPaidNow) {
-                foreach ($order->items as $item) {
-                    $variation = ProductVariation::query()->lockForUpdate()->find($item->variation_id);
-                    if ($variation) {
-                        $newStock = $markingPaidNow
-                            ? max(0, $variation->stock_quantity - $item->quantity)
-                            : $variation->stock_quantity + $item->quantity;
-                        $variation->update([
-                            'stock_quantity' => $newStock,
-                            'is_available' => $markingPaidNow ? ($newStock > 0 ? $variation->is_available : false) : true,
-                        ]);
-                    }
-                }
-            }
         });
 
         $fresh = $order->fresh(['items', 'payments']);
@@ -413,6 +388,7 @@ class AdminController extends Controller
     public function customers(): JsonResponse
     {
         $customers = User::query()
+            ->where('role', 'customer')
             ->withCount('orders')
             ->withSum(['orders as total_spent_kes' => fn ($q) => $q->where('payment_status', 'paid')], 'total_kes')
             ->orderByDesc('id')

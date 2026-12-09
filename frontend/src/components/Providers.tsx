@@ -6,7 +6,7 @@ import { ToastProvider } from "@/context/ToastContext";
 import { AuthProvider } from "@/context/AuthContext";
 import { CartProvider } from "@/context/CartContext";
 import type { Product, StoreSettings, User } from "@/lib/db/types";
-import { GoogleAuthModal } from "./auth/GoogleAuthModal";
+import { EmailAuthModal } from "./auth/EmailAuthModal";
 import { CartDrawer } from "./layout/CartDrawer";
 
 export function Providers({
@@ -29,7 +29,7 @@ export function Providers({
           <CartProvider initialSettings={initialSettings}>
             {children}
             <CartDrawer catalogProducts={catalogProducts} />
-            <GoogleAuthModal />
+            <EmailAuthModal />
           </CartProvider>
         </AuthProvider>
       </ToastProvider>

@@ -26,7 +26,7 @@ export const checkoutOrderSchema = z.object({
   estateArea: z.string().trim().min(2, "Please enter your estate or area").max(150),
   deliveryInstructions: z.string().trim().max(400).optional().default(""),
   deliveryMethod: z.enum(["nairobi_dispatch", "upcountry_courier", "pickup_point"]),
-  paymentProvider: z.enum(["pilot", "mpesa", "card"]).default("pilot"),
+  paymentProvider: z.enum(["pilot", "card"]).default("pilot"),
   saveAddress: z.boolean().optional().default(false),
   addressLabel: z.string().trim().max(60).optional().default("Home"),
   items: z
@@ -37,16 +37,6 @@ export const checkoutOrderSchema = z.object({
       })
     )
     .min(1, "Your cart is empty"),
-});
-
-export const stkPushSchema = z.object({
-  orderNumber: z.string().trim().min(5),
-  phoneNumber: z
-    .string()
-    .trim()
-    .refine((val) => kenyanPhoneRegex.test(val.replace(/[\s\-()]/g, "")), {
-      message: "Enter a valid Safaricom M-Pesa phone number (e.g. 0712 345 678)",
-    }),
 });
 
 export const addressSchema = z.object({
@@ -75,6 +65,13 @@ export const adminProductSchema = z.object({
     .array(z.object({ question: z.string().trim().min(1), answer: z.string().trim().min(1) }))
     .default([]),
   galleryImages: z.array(z.string().trim().min(1)).default([]),
+  initialVariation: z.object({
+    weightLabel: z.string().trim().min(1).max(40),
+    weightKg: z.number().positive(),
+    sku: z.string().trim().min(2).max(60),
+    priceKes: z.number().int().positive(),
+    stockQuantity: z.number().int().min(0).default(0),
+  }),
   featured: z.boolean().default(true),
   isActive: z.boolean().default(true),
 });
@@ -85,7 +82,7 @@ export const adminVariationSchema = z.object({
   weightKg: z.number().positive(),
   sku: z.string().trim().min(2).max(60),
   priceKes: z.number().int().positive(),
-  stockQuantity: z.number().int().min(0),
+  stockQuantity: z.number().int().min(0).optional().default(0),
   isAvailable: z.boolean().default(true),
   imageUrl: z.string().trim().min(1),
   sortOrder: z.number().int().min(0).default(0),

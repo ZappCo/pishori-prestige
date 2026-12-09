@@ -11,7 +11,7 @@ import type { Product } from "@/lib/db/types";
 
 export default function CartPage() {
   const router = useRouter();
-  const { user, demoBypassEnabled, openAuthModal, signInDemoPreview } = useAuth();
+  const { user, openAuthModal } = useAuth();
   const {
     items,
     totalCount,
@@ -39,13 +39,6 @@ export default function CartPage() {
 
   const handleProceedToCheckout = async () => {
     if (!user) {
-      if (demoBypassEnabled) {
-        const previewUser = await signInDemoPreview("customer");
-        if (previewUser) {
-          router.push("/checkout");
-          return;
-        }
-      }
       openAuthModal("/checkout");
       return;
     }
@@ -95,7 +88,7 @@ export default function CartPage() {
             {items.map((item) => {
               const productObj = products.find((p) => p.id === item.productId);
               const availableVars =
-                productObj?.variations.filter((v) => v.isAvailable && v.stockQuantity > 0) ?? [];
+                productObj?.variations ?? [];
 
               return (
                 <div
@@ -186,7 +179,6 @@ export default function CartPage() {
                           <button
                             type="button"
                             onClick={() => updateQuantity(item.variationId, item.quantity + 1)}
-                            disabled={item.quantity >= item.stockQuantity}
                             aria-label="Increase quantity"
                             className="w-9 h-9 inline-flex items-center justify-center rounded-r-sm hover:bg-[#EDE6D8] disabled:opacity-40 cursor-pointer"
                           >
@@ -243,16 +235,11 @@ export default function CartPage() {
               onClick={() => void handleProceedToCheckout()}
               className="w-full min-h-12 inline-flex items-center justify-center gap-2 rounded-sm bg-[#173F32] hover:bg-[#102D25] text-[#FAF8F1] text-xs sm:text-sm font-bold uppercase tracking-[0.12em] px-6 py-3.5 transition-colors cursor-pointer"
             >
-              {!user && !demoBypassEnabled && <Lock className="w-4 h-4 text-[#C5A46D]" aria-hidden="true" />}
-              <span>{user || demoBypassEnabled ? "Proceed to Checkout" : "Continue with Google to Checkout"}</span>
+              {!user && <Lock className="w-4 h-4 text-[#C5A46D]" aria-hidden="true" />}
+              <span>{user ? "Proceed to Checkout" : "Sign in to Checkout"}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
 
-            {!user && !demoBypassEnabled && (
-              <p className="text-xs text-center text-[#242822]/65">
-                Google authentication is required before checkout. Your cart stays saved.
-              </p>
-            )}
           </aside>
         </div>
       )}

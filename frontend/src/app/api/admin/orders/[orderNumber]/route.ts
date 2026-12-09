@@ -28,9 +28,6 @@ export async function PATCH(
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
 
-    const settings = getStoreSettings();
-    const onlinePaymentsEnforced =
-      settings.mpesa_enabled === "true" && order.paymentProvider !== "pilot";
 
     let nextPaymentStatus = parsed.data.paymentStatus ?? order.paymentStatus;
     let nextStatus = parsed.data.status ?? order.status;
@@ -56,58 +53,15 @@ export async function PATCH(
       nextStatus = "Pending Payment";
     }
 
-    const transitioningToPaid =
-      (nextStatus === "Paid" || nextPaymentStatus === "paid") &&
-      order.paymentStatus !== "paid";
 
-    if (transitioningToPaid && onlinePaymentsEnforced) {
-      return NextResponse.json(
-        {
-          error:
-            "Orders using online payment gateways can only transition to Paid via verified provider confirmation.",
-        },
-        { status: 400 }
-      );
-    }
 
     const db = getDb();
-    const markingPaidNow =
-      order.paymentStatus !== "paid" && nextPaymentStatus === "paid";
-    const revertingPaidNow =
-      order.paymentStatus === "paid" &&
-      (nextPaymentStatus === "unpaid" ||
-        nextPaymentStatus === "pending" ||
-        nextPaymentStatus === "failed");
-
     db.exec("BEGIN IMMEDIATE");
     try {
       db.prepare(
         "UPDATE orders SET status = ?, payment_status = ?, updated_at = datetime('now') WHERE order_number = ?"
       ).run(nextStatus, nextPaymentStatus, orderNumber);
 
-      if (markingPaidNow) {
-        const decStmt = db.prepare(
-          `UPDATE product_variations
-           SET stock_quantity = MAX(0, stock_quantity - ?),
-               is_available = CASE WHEN MAX(0, stock_quantity - ?) > 0 THEN is_available ELSE 0 END,
-               updated_at = datetime('now')
-           WHERE id = ?`
-        );
-        for (const item of order.items) {
-          decStmt.run(item.quantity, item.quantity, item.variationId);
-        }
-      } else if (revertingPaidNow) {
-        const incStmt = db.prepare(
-          `UPDATE product_variations
-           SET stock_quantity = stock_quantity + ?,
-               is_available = 1,
-               updated_at = datetime('now')
-           WHERE id = ?`
-        );
-        for (const item of order.items) {
-          incStmt.run(item.quantity, item.variationId);
-        }
-      }
       db.exec("COMMIT");
     } catch (txErr) {
       db.exec("ROLLBACK");

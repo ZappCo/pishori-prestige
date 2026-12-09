@@ -32,7 +32,10 @@ export async function POST(req: Request) {
 
     const d = parsed.data;
     const db = getDb();
-    const res = db
+    db.exec("BEGIN IMMEDIATE");
+    let productId: number;
+    try {
+      const res = db
       .prepare(
         `INSERT INTO products (
           slug, name, subtitle, description, origin_note, storage_info,
@@ -52,8 +55,31 @@ export async function POST(req: Request) {
         d.featured ? 1 : 0,
         d.isActive ? 1 : 0
       );
+      productId = Number(res.lastInsertRowid);
+      const initialVariation = d.initialVariation;
+      db.prepare(`
+        INSERT INTO product_variations (
+          product_id, weight_label, weight_kg, sku, price_kes,
+          stock_quantity, is_available, image_url, sort_order
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        productId,
+        initialVariation.weightLabel,
+        initialVariation.weightKg,
+        initialVariation.sku,
+        initialVariation.priceKes,
+        initialVariation.stockQuantity,
+        1,
+        d.galleryImages[0] || "/images/pishori-pouch-pack.jpg",
+        1
+      );
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
 
-    return NextResponse.json({ id: Number(res.lastInsertRowid), products: getAllProducts(true) }, { status: 201 });
+    return NextResponse.json({ id: productId, products: getAllProducts(true) }, { status: 201 });
   } catch (err) {
     if (err instanceof AuthError) {
       return NextResponse.json({ error: err.message }, { status: err.status });

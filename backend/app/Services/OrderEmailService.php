@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\EmailLog;
 use App\Models\Order;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 class OrderEmailService
@@ -51,6 +53,63 @@ class OrderEmailService
             'body_preview' => mb_substr($fullBody, 0, 600),
             'delivery_status' => $status,
         ]);
+    }
+
+    public function sendWhatsAppOrderReceipt(Order $order): void
+    {
+        $token = (string) config('services.whatsapp.access_token');
+        $phoneNumberId = (string) config('services.whatsapp.phone_number_id');
+        if ($token === '' || $phoneNumberId === '') {
+            return;
+        }
+
+        $phone = preg_replace('/\\D+/', '', $order->customer_phone) ?? '';
+        if (str_starts_with($phone, '0')) {
+            $phone = '254' . substr($phone, 1);
+        }
+
+        $order->loadMissing('items');
+        $items = $order->items->map(
+            fn ($item) => "{$item->product_name} ({$item->weight_label}) x {$item->quantity}: KES " . number_format($item->line_total_kes)
+        )->implode(', ');
+        $receiptDetails = $items . "; Delivery: {$order->county}, {$order->town} — {$order->estate_area}";
+        $version = (string) config('services.whatsapp.graph_version', 'v27.0');
+
+        try {
+            $response = Http::withToken($token)->timeout(15)->post(
+                "https://graph.facebook.com/{$version}/{$phoneNumberId}/messages",
+                [
+                    'messaging_product' => 'whatsapp',
+                    'to' => $phone,
+                    'type' => 'template',
+                    'template' => [
+                        'name' => config('services.whatsapp.order_template', 'order_receipt'),
+                        'language' => ['code' => config('services.whatsapp.template_language', 'en')],
+                        'components' => [[
+                            'type' => 'body',
+                            'parameters' => [
+                                ['type' => 'text', 'text' => $order->customer_name],
+                                ['type' => 'text', 'text' => $order->order_number],
+                                ['type' => 'text', 'text' => 'KES ' . number_format($order->total_kes)],
+                                ['type' => 'text', 'text' => mb_substr($receiptDetails, 0, 900)],
+                            ],
+                        ]],
+                    ],
+                ]
+            );
+
+            if (! $response->successful()) {
+                Log::warning('WhatsApp order receipt failed', [
+                    'order_number' => $order->order_number,
+                    'http_status' => $response->status(),
+                ]);
+            }
+        } catch (Throwable $error) {
+            Log::warning('WhatsApp order receipt request failed', [
+                'order_number' => $order->order_number,
+                'message' => $error->getMessage(),
+            ]);
+        }
     }
 
     public function sendContactInquiry(string $name, string $email, string $phone, string $messageBody): void

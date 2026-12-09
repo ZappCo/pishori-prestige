@@ -17,6 +17,7 @@ export async function GET(req: Request) {
                 COALESCE(SUM(CASE WHEN o.payment_status = 'paid' THEN o.total_kes ELSE 0 END), 0) as totalSpentKes
          FROM users u
          LEFT JOIN orders o ON o.user_id = u.id
+         WHERE u.role = 'customer'
          GROUP BY u.id
          ORDER BY u.id DESC`
       )

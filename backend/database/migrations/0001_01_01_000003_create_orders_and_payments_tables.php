@@ -31,7 +31,7 @@ return new class extends Migration {
                 'Delivered',
                 'Cancelled',
             ])->default('Pending Payment');
-            $table->string('payment_provider', 40)->default('mpesa');
+            $table->string('payment_provider', 40)->default('pilot');
             $table->enum('payment_status', ['unpaid', 'pending', 'paid', 'failed'])->default('unpaid');
             $table->timestamps();
 
@@ -56,16 +56,9 @@ return new class extends Migration {
         Schema::create('payments', function (Blueprint $table) {
             $table->id();
             $table->foreignId('order_id')->constrained('orders')->cascadeOnDelete();
-            $table->string('provider', 40)->default('mpesa');
+            $table->string('provider', 40)->default('pilot');
             $table->enum('status', ['pending', 'completed', 'failed'])->default('pending');
             $table->unsignedInteger('amount_kes');
-            $table->string('phone_number', 32)->nullable();
-            $table->string('merchant_request_id', 120)->nullable();
-            $table->string('checkout_request_id', 120)->nullable()->unique();
-            $table->string('mpesa_receipt_number', 80)->nullable();
-            $table->integer('result_code')->nullable();
-            $table->string('result_description', 255)->nullable();
-            $table->longText('raw_callback_json')->nullable();
             $table->timestamps();
         });
 

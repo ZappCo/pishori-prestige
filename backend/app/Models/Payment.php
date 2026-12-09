@@ -12,13 +12,6 @@ class Payment extends Model
         'provider',
         'status',
         'amount_kes',
-        'phone_number',
-        'merchant_request_id',
-        'checkout_request_id',
-        'mpesa_receipt_number',
-        'result_code',
-        'result_description',
-        'raw_callback_json',
     ];
 
     public function order(): BelongsTo

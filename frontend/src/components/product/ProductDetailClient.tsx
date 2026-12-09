@@ -30,7 +30,7 @@ export function ProductDetailClient({
 }) {
   const router = useRouter();
   const { addItem } = useCart();
-  const { user, demoBypassEnabled, openAuthModal, signInDemoPreview } = useAuth();
+  const { user, openAuthModal } = useAuth();
 
   const [selectedVariationId, setSelectedVariationId] = useState<number>(
     product.variations[0]?.id ?? 0
@@ -64,13 +64,6 @@ export function ProductDetailClient({
     if (!activeVariation) return;
     addItem(product, activeVariation, quantity, false);
     if (!user) {
-      if (demoBypassEnabled) {
-        const previewUser = await signInDemoPreview("customer");
-        if (previewUser) {
-          router.push("/checkout");
-          return;
-        }
-      }
       openAuthModal("/checkout");
     } else {
       router.push("/checkout");
@@ -158,18 +151,6 @@ export function ProductDetailClient({
                 </span>
               </div>
 
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-sm px-3.5 py-1.5 text-xs font-semibold ${
-                  activeVariation.isAvailable
-                    ? "bg-[#173F32]/10 text-[#173F32]"
-                    : "bg-[#9E2A2B]/10 text-[#9E2A2B]"
-                }`}
-              >
-                <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                {activeVariation.isAvailable
-                  ? `In Stock (${activeVariation.stockQuantity} packs ready)`
-                  : "Out of Stock"}
-              </span>
             </div>
           )}
 
@@ -190,7 +171,7 @@ export function ProductDetailClient({
                       selected
                         ? "bg-[#173F32] text-[#FAF8F1] border-[#173F32] shadow-sm"
                         : "bg-white text-[#102D25] border-[#C5A46D]/40 hover:border-[#173F32]"
-                    } ${!v.isAvailable ? "opacity-50" : ""}`}
+                    }`}
                   >
                     <span className="block">{v.weightLabel}</span>
                   </button>
@@ -215,7 +196,7 @@ export function ProductDetailClient({
                 <button
                   type="button"
                   onClick={() =>
-                    setQuantity((q) => Math.min(activeVariation?.stockQuantity ?? 99, q + 1))
+                    setQuantity((q) => q + 1)
                   }
                   aria-label="Increase quantity"
                   className="w-10 h-10 inline-flex items-center justify-center rounded-sm hover:bg-[#EDE6D8] cursor-pointer"
@@ -226,7 +207,6 @@ export function ProductDetailClient({
 
               <button
                 type="button"
-                disabled={!activeVariation?.isAvailable}
                 onClick={handleAddToCart}
                 className="flex-1 min-h-12 inline-flex items-center justify-center gap-2 rounded-sm bg-[#173F32] hover:bg-[#102D25] text-[#FAF8F1] text-xs sm:text-sm font-bold uppercase tracking-[0.12em] px-6 py-3 transition-colors disabled:opacity-50 cursor-pointer"
               >
@@ -239,7 +219,6 @@ export function ProductDetailClient({
 
             <button
               type="button"
-              disabled={!activeVariation?.isAvailable}
               onClick={handleBuyNow}
               className="w-full min-h-12 inline-flex items-center justify-center gap-2 rounded-sm bg-[#C5A46D] hover:bg-[#d3b37d] text-[#102D25] text-xs sm:text-sm font-bold uppercase tracking-[0.14em] px-6 py-3 transition-colors disabled:opacity-50 cursor-pointer"
             >

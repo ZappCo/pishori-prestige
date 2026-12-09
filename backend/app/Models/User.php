@@ -11,7 +11,6 @@ class User extends Authenticatable
     use HasApiTokens;
 
     protected $fillable = [
-        'google_uid',
         'email',
         'name',
         'avatar_url',

@@ -119,7 +119,6 @@ export function FeaturedProductsSection({ products }: { products: Product[] }) {
                       <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
-                          disabled={!activeVar?.isAvailable}
                           onClick={() => activeVar && addItem(product, activeVar, 1, true)}
                           className="min-h-10 inline-flex items-center justify-center gap-1.5 rounded-sm bg-[#173F32] hover:bg-[#102D25] text-[#FAF8F1] text-xs font-bold uppercase tracking-wider px-3 py-2 transition-colors disabled:opacity-50 cursor-pointer"
                         >

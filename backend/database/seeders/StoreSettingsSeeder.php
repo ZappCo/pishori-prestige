@@ -24,8 +24,6 @@ class StoreSettingsSeeder extends Seeder
             'delivery_upcountry_fee' => '450',
             'delivery_pickup_fee' => '0',
             'free_delivery_threshold_kes' => '10000',
-            'mpesa_enabled' => 'false',
-            'mpesa_environment' => env('MPESA_ENV', 'sandbox'),
             'card_payments_enabled' => 'false',
             'social_instagram' => 'https://instagram.com',
             'social_facebook' => 'https://facebook.com',

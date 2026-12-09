@@ -4,14 +4,13 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\SavedAddress;
-use App\Services\MpesaDarajaService;
 use App\Support\DtoMapper;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class AccountController extends Controller
 {
-    public function updateProfile(Request $request, MpesaDarajaService $mpesa): JsonResponse
+    public function updateProfile(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'min:2', 'max:160'],
@@ -21,7 +20,7 @@ class AccountController extends Controller
         $user = $request->user();
         $user->update([
             'name' => trim($validated['name']),
-            'phone' => ! empty($validated['phone']) ? $mpesa->normalizePhone($validated['phone']) : null,
+            'phone' => ! empty($validated['phone']) ? preg_replace('/[\s()-]/', '', $validated['phone']) : null,
         ]);
 
         return response()->json(['user' => DtoMapper::user($user->fresh())]);

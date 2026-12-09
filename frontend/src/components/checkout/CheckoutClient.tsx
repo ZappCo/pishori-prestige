@@ -11,7 +11,6 @@ import {
   Loader2,
   Lock,
   ShieldCheck,
-  Smartphone,
   Truck,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
@@ -24,17 +23,7 @@ type CheckoutStep = 1 | 2 | 3 | 4;
 
 export function CheckoutClient({ initialSettings }: { initialSettings: StoreSettings }) {
   const router = useRouter();
-  const {
-    user,
-    demoBypassEnabled,
-    continueWithGoogle,
-    signInDevSandbox,
-    signInDemoPreview,
-    authBusy,
-    authError,
-    googleConfigured,
-    devAuthAllowed,
-  } = useAuth();
+  const { user, openAuthModal } = useAuth();
   const { items, subtotalKes, clearCart } = useCart();
   const { showToast } = useToast();
 
@@ -56,12 +45,8 @@ export function CheckoutClient({ initialSettings }: { initialSettings: StoreSett
   const [saveAddress, setSaveAddress] = useState(true);
   const [addressLabel, setAddressLabel] = useState("Home");
 
-  // Step 4: Pilot / Payment Confirmation
-  const mpesaActive = initialSettings.mpesa_enabled === "true";
-  const [paymentProvider, setPaymentProvider] = useState<"pilot" | "mpesa" | "card">(
-    mpesaActive ? "mpesa" : "pilot"
-  );
-  const [mpesaPhone, setMpesaPhone] = useState(user?.phone || "");
+  // Step 4: Manual order confirmation
+  const paymentProvider = "pilot";
   const [submitting, setSubmitting] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
@@ -75,7 +60,6 @@ export function CheckoutClient({ initialSettings }: { initialSettings: StoreSett
         setCustomerName((prev) => prev || user.name);
         if (user.phone) {
           setCustomerPhone((prev) => prev || user.phone || "");
-          setMpesaPhone((prev) => prev || user.phone || "");
         }
         const list = d.addresses ?? [];
         setSavedAddresses(list);
@@ -93,11 +77,6 @@ export function CheckoutClient({ initialSettings }: { initialSettings: StoreSett
     };
   }, [user]);
 
-  useEffect(() => {
-    if (!user && demoBypassEnabled) {
-      void signInDemoPreview("customer");
-    }
-  }, [user, demoBypassEnabled, signInDemoPreview]);
 
   // Delivery fee preview (authoritative calculation also happens on server)
   const threshold = Number(initialSettings.free_delivery_threshold_kes || 0);
@@ -112,68 +91,8 @@ export function CheckoutClient({ initialSettings }: { initialSettings: StoreSett
 
   const totalKes = subtotalKes + deliveryFeeKes;
 
-  // Enforce mandatory Google authentication before checkout (unless preview bypass is active)
   if (!user) {
-    if (demoBypassEnabled) {
-      return (
-        <div className="max-w-xl mx-auto px-4 py-20 text-center space-y-4">
-          <Loader2 className="w-8 h-8 animate-spin text-[#173F32] mx-auto" />
-          <p className="font-serif text-2xl text-[#102D25]">Preparing Preview Checkout...</p>
-        </div>
-      );
-    }
-    return (
-      <div className="max-w-xl mx-auto px-4 py-16 sm:py-24">
-        <div className="rounded-md bg-white border border-[#C5A46D]/40 p-8 sm:p-10 shadow-sm text-center">
-          <div className="w-14 h-14 rounded-sm bg-[#EDE6D8] flex items-center justify-center mx-auto mb-5">
-            <Lock className="w-6 h-6 text-[#173F32]" aria-hidden="true" />
-          </div>
-          <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#102D25]">
-            Google Sign-In Required for Checkout
-          </h1>
-          <p className="mt-3 text-sm text-[#242822]/80 leading-relaxed">
-            Guest checkout is disabled. Please sign in with your Google account to verify your
-            identity and complete delivery &amp; M-Pesa checkout. Your {items.length} cart item(s)
-            remain safely preserved.
-          </p>
-
-          {authError && (
-            <div
-              role="alert"
-              className="mt-5 rounded-sm border border-[#9E2A2B]/30 bg-[#9E2A2B]/10 p-3.5 text-sm text-[#7F1D1D] text-left"
-            >
-              {authError}
-            </div>
-          )}
-
-          <button
-            type="button"
-            disabled={authBusy}
-            onClick={() => void continueWithGoogle()}
-            className="mt-6 w-full min-h-12 inline-flex items-center justify-center gap-3 rounded-sm bg-[#173F32] hover:bg-[#102D25] text-[#FAF8F1] font-semibold px-6 py-3.5 transition-colors cursor-pointer disabled:opacity-60"
-          >
-            {authBusy && <Loader2 className="w-4 h-4 animate-spin text-[#C5A46D]" />}
-            <span>{authBusy ? "Connecting to Google..." : "Continue with Google"}</span>
-          </button>
-
-          {!googleConfigured && devAuthAllowed && (
-            <div className="mt-5 pt-5 border-t border-[#EDE6D8] space-y-2">
-              <p className="text-xs text-[#242822]/65">
-                Local Development Sandbox (Firebase OAuth keys not yet added to <code>.env.local</code>):
-              </p>
-              <button
-                type="button"
-                disabled={authBusy}
-                onClick={() => void signInDevSandbox("customer")}
-                className="w-full min-h-11 rounded-sm border border-[#173F32]/30 bg-[#FAF8F1] hover:bg-[#EDE6D8] text-xs font-bold uppercase tracking-wider text-[#102D25] cursor-pointer"
-              >
-                Continue as Dev Customer
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-    );
+    return <div className="max-w-xl mx-auto px-4 py-16 text-center"><h1 className="font-serif text-3xl font-semibold text-[#102D25]">Sign in to checkout</h1><p className="mt-3 text-sm">Sign in or create an account to complete your order. Your cart is saved.</p><button type="button" onClick={() => openAuthModal("/checkout")} className="mt-6 min-h-12 rounded-sm bg-[#173F32] text-white px-6">Sign in or create account</button></div>;
   }
 
   if (items.length === 0) {
@@ -224,36 +143,6 @@ export function CheckoutClient({ initialSettings }: { initialSettings: StoreSett
 
       const orderNumber = orderData.order.orderNumber;
 
-      if (paymentProvider === "mpesa" && mpesaActive) {
-        const stkRes = await fetch("/api/payments/mpesa/stk-push", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            orderNumber,
-            phoneNumber: mpesaPhone || customerPhone,
-          }),
-        });
-        const stkData = (await stkRes.json()) as {
-          customerMessage?: string;
-          error?: string;
-        };
-
-        clearCart();
-
-        if (!stkRes.ok) {
-          showToast(
-            stkData.error || "Order created as Pending Payment.",
-            "info"
-          );
-          router.push(`/orders/${orderNumber}`);
-          return;
-        }
-
-        showToast(stkData.customerMessage || "M-Pesa prompt sent to your phone.");
-        router.push(`/orders/${orderNumber}`);
-        return;
-      }
-
       clearCart();
       showToast(`Order ${orderNumber} placed successfully.`);
       router.push(`/orders/${orderNumber}`);
@@ -268,7 +157,7 @@ export function CheckoutClient({ initialSettings }: { initialSettings: StoreSett
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-16">
       <div className="mb-8">
         <p className="text-xs uppercase tracking-[0.22em] text-[#C5A46D] font-bold">
-          Verified Google Checkout
+          Secure Checkout
         </p>
         <h1 className="mt-1 font-serif text-4xl font-semibold text-[#102D25]">Complete Your Order</h1>
 
@@ -279,7 +168,7 @@ export function CheckoutClient({ initialSettings }: { initialSettings: StoreSett
               { id: 1, label: "1. Customer Info" },
               { id: 2, label: "2. Delivery Details" },
               { id: 3, label: "3. Order Review" },
-              { id: 4, label: mpesaActive ? "4. Payment" : "4. Confirm Pilot Order" },
+              { id: 4, label: "4. Confirm Order" },
             ].map((s) => {
               const isCurrent = step === s.id;
               const isDone = step > s.id;
@@ -343,7 +232,7 @@ export function CheckoutClient({ initialSettings }: { initialSettings: StoreSett
 
                 <div>
                   <label htmlFor="chk-email" className="block text-xs font-bold uppercase tracking-wider text-[#102D25] mb-1.5">
-                    Google Verified Email
+                    Account Email
                   </label>
                   <input
                     id="chk-email"
@@ -367,7 +256,7 @@ export function CheckoutClient({ initialSettings }: { initialSettings: StoreSett
                     value={customerPhone}
                     onChange={(e) => {
                       setCustomerPhone(e.target.value);
-                      if (!mpesaPhone) setMpesaPhone(e.target.value);
+
                     }}
                     placeholder="0712 345 678 or 254712345678"
                     className="w-full min-h-12 rounded-sm border border-[#C5A46D]/40 bg-[#FAF8F1] px-4 text-sm"
@@ -651,165 +540,23 @@ export function CheckoutClient({ initialSettings }: { initialSettings: StoreSett
                     onClick={() => setStep(4)}
                     className="min-h-12 inline-flex items-center gap-2 rounded-sm bg-[#173F32] hover:bg-[#102D25] text-[#FAF8F1] text-xs font-bold uppercase tracking-[0.14em] px-8 py-3 cursor-pointer"
                   >
-                    <span>{mpesaActive ? "Proceed to Payment" : "Continue to Confirmation"}</span>
+                    <span>Continue to Confirmation</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>
               </div>
             )}
 
-            {/* STEP 4: Pilot Order Confirmation / Payment */}
+            {/* STEP 4: Manual order confirmation */}
             {step === 4 && (
               <div className="space-y-6">
-                <h2 className="font-serif text-2xl font-semibold text-[#102D25]">
-                  {mpesaActive ? "Step 4: Secure Payment" : "Step 4: Confirm Pilot Order"}
-                </h2>
-
-                <fieldset className="space-y-3">
-                  <legend className="text-xs font-bold uppercase tracking-wider text-[#102D25] mb-2">
-                    {mpesaActive ? "Select Payment Method" : "Order Settlement Mode"}
-                  </legend>
-
-                  {!mpesaActive && (
-                    <label className="flex items-start gap-3 rounded-sm border border-[#173F32] bg-[#FAF8F1] p-5 cursor-pointer">
-                      <input
-                        type="radio"
-                        name="paymentProvider"
-                        value="pilot"
-                        checked={paymentProvider === "pilot"}
-                        onChange={() => setPaymentProvider("pilot")}
-                        className="mt-1 accent-[#173F32]"
-                      />
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2">
-                          <CheckCircle2 className="w-4 h-4 text-[#173F32]" aria-hidden="true" />
-                          <span className="font-semibold text-sm text-[#102D25]">
-                            Pilot Order — Pay on Delivery / Direct Coordination
-                          </span>
-                        </div>
-                        <p className="mt-1 text-xs text-[#242822]/75">
-                          Online M-Pesa STK payments are paused during our pilot phase. Place your
-                          order now and our dispatch team will coordinate delivery and settlement
-                          directly.
-                        </p>
-                      </div>
-                    </label>
-                  )}
-
-                  {mpesaActive && (
-                    <label
-                      className={`flex items-start gap-3 rounded-sm border p-5 cursor-pointer ${
-                        paymentProvider === "mpesa"
-                          ? "border-[#173F32] bg-[#FAF8F1]"
-                          : "border-[#EDE6D8] bg-white"
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="paymentProvider"
-                        value="mpesa"
-                        checked={paymentProvider === "mpesa"}
-                        onChange={() => setPaymentProvider("mpesa")}
-                        className="mt-1 accent-[#173F32]"
-                      />
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2">
-                          <Smartphone className="w-4 h-4 text-[#173F32]" aria-hidden="true" />
-                          <span className="font-semibold text-sm text-[#102D25]">
-                            M-Pesa STK Push (Safaricom Daraja)
-                          </span>
-                        </div>
-                        <p className="mt-1 text-xs text-[#242822]/75">
-                          Receive an instant M-Pesa prompt on your handset. Orders are marked Paid only
-                          after verified Daraja callback confirmation.
-                        </p>
-                      </div>
-                    </label>
-                  )}
-
-                  {initialSettings.card_payments_enabled === "true" && (
-                    <label
-                      className={`flex items-start gap-3 rounded-sm border p-5 cursor-pointer ${
-                        paymentProvider === "card"
-                          ? "border-[#173F32] bg-[#FAF8F1]"
-                          : "border-[#EDE6D8] bg-white"
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="paymentProvider"
-                        value="card"
-                        checked={paymentProvider === "card"}
-                        onChange={() => setPaymentProvider("card")}
-                        className="mt-1 accent-[#173F32]"
-                      />
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2">
-                          <CreditCard className="w-4 h-4 text-[#173F32]" aria-hidden="true" />
-                          <span className="font-semibold text-sm text-[#102D25]">
-                            Card / Bank Payment Gateway
-                          </span>
-                        </div>
-                        <p className="mt-1 text-xs text-[#242822]/75">
-                          Pay via configured card processor.
-                        </p>
-                      </div>
-                    </label>
-                  )}
-                </fieldset>
-
-                {mpesaActive && paymentProvider === "mpesa" && (
-                  <div>
-                    <label htmlFor="chk-mpesa-phone" className="block text-xs font-bold uppercase tracking-wider text-[#102D25] mb-1.5">
-                      Safaricom M-Pesa Number <span aria-hidden="true">*</span>
-                    </label>
-                    <input
-                      id="chk-mpesa-phone"
-                      type="tel"
-                      required
-                      value={mpesaPhone}
-                      onChange={(e) => setMpesaPhone(e.target.value)}
-                      placeholder="0712 345 678"
-                      className="w-full min-h-12 rounded-sm border border-[#C5A46D]/40 bg-[#FAF8F1] px-4 text-sm"
-                    />
-                  </div>
-                )}
-
-                <div className="rounded-sm bg-[#EDE6D8]/60 p-4 flex items-center gap-3 text-xs text-[#102D25]">
-                  <ShieldCheck className="w-5 h-5 text-[#173F32] shrink-0" aria-hidden="true" />
-                  <span>
-                    All item prices, pack weights, and delivery fees are recalculated and verified on
-                    our server upon order confirmation.
-                  </span>
-                </div>
-
-                <div className="pt-3 flex flex-wrap items-center justify-between gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setStep(3)}
-                    className="min-h-11 inline-flex items-center gap-1.5 rounded-sm border border-[#173F32]/30 px-6 text-xs font-bold uppercase tracking-wider text-[#102D25] cursor-pointer"
-                  >
-                    <ArrowLeft className="w-4 h-4" />
-                    <span>Back</span>
-                  </button>
-
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="min-h-12 inline-flex items-center justify-center gap-2 rounded-sm bg-[#173F32] hover:bg-[#102D25] text-[#FAF8F1] text-xs sm:text-sm font-bold uppercase tracking-[0.14em] px-8 py-3.5 transition-colors disabled:opacity-60 cursor-pointer"
-                  >
-                    {submitting && <Loader2 className="w-4 h-4 animate-spin text-[#C5A46D]" />}
-                    <span>
-                      {submitting
-                        ? "Confirming Order..."
-                        : mpesaActive
-                        ? `Place Order & Pay ${formatKES(totalKes)}`
-                        : `Place Pilot Order (${formatKES(totalKes)})`}
-                    </span>
-                  </button>
-                </div>
+                <h2 className="font-serif text-2xl font-semibold text-[#102D25]">Step 4: Confirm Order</h2>
+                <div className="rounded-sm border border-[#173F32] bg-[#FAF8F1] p-5"><p className="font-semibold text-sm text-[#102D25]">Pay on Delivery / Direct Coordination</p><p className="mt-1 text-xs text-[#242822]/75">Place your order and our dispatch team will coordinate delivery and settlement directly.</p></div>
+                <div className="rounded-sm bg-[#EDE6D8]/60 p-4 flex items-center gap-3 text-xs text-[#102D25]"><ShieldCheck className="w-5 h-5 text-[#173F32] shrink-0" aria-hidden="true" /><span>Item prices, pack weights, and delivery fees are recalculated and verified when you place the order.</span></div>
+                <div className="pt-3 flex items-center justify-between gap-3"><button type="button" onClick={() => setStep(3)} className="min-h-11 rounded-sm border border-[#173F32]/30 px-6 text-xs font-bold">Back</button><button type="submit" disabled={submitting} className="min-h-12 rounded-sm bg-[#173F32] text-white font-bold px-8 py-3 disabled:opacity-60">{submitting ? "Confirming Order..." : "Place Order"}</button></div>
               </div>
             )}
+
           </form>
         </div>
 

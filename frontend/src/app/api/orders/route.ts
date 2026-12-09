@@ -8,7 +8,7 @@ import {
   getOrdersByUserId,
   getStoreSettings,
 } from "@/lib/db";
-import { sendOrderEmail } from "@/lib/email/mailer";
+import { sendOrderEmail, sendOrderWhatsAppReceipt } from "@/lib/email/mailer";
 import { checkoutOrderSchema, normalizeKenyanPhone } from "@/lib/validation";
 
 import { proxyToLaravelIfConfigured } from "@/lib/api/laravel-bridge";
@@ -64,8 +64,6 @@ export async function POST(req: Request) {
         v.weight_label,
         v.sku,
         v.price_kes,
-        v.stock_quantity,
-        v.is_available,
         v.image_url,
         p.name as product_name,
         p.is_active as product_active
@@ -96,29 +94,19 @@ export async function POST(req: Request) {
             weight_label: string;
             sku: string;
             price_kes: number;
-            stock_quantity: number;
-            is_available: number;
             image_url: string;
             product_name: string;
             product_active: number;
           }
         | undefined;
 
-      if (!row || !row.product_active || !row.is_available) {
+      if (!row || !row.product_active) {
         return NextResponse.json(
           { error: "One or more selected rice packs are currently unavailable." },
           { status: 400 }
         );
       }
 
-      if (row.stock_quantity < quantity) {
-        return NextResponse.json(
-          {
-            error: `Insufficient stock for ${row.product_name} (${row.weight_label}). Available: ${row.stock_quantity}.`,
-          },
-          { status: 409 }
-        );
-      }
 
       const lineTotalKes = row.price_kes * quantity;
       subtotalKes += lineTotalKes;
@@ -167,7 +155,7 @@ export async function POST(req: Request) {
           subtotalKes,
           deliveryFeeKes,
           totalKes,
-          data.paymentProvider
+          (data.paymentProvider === "card" ? "card" : "pilot")
         );
 
       const orderId = Number(orderRes.lastInsertRowid);
@@ -225,6 +213,7 @@ export async function POST(req: Request) {
       headline: `Thank you, ${order.customerName}. Your order ${order.orderNumber} is awaiting payment confirmation.`,
       bodyText: "Complete payment via your selected payment method to trigger dispatch preparation.",
     });
+    await sendOrderWhatsAppReceipt(order);
 
     return NextResponse.json({ order }, { status: 201 });
   } catch (err) {

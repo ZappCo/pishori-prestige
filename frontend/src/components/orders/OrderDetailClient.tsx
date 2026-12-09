@@ -170,8 +170,7 @@ export function OrderDetailClient({ initialOrder }: { initialOrder: Order }) {
               Order Received — Dispatch &amp; Settlement Coordinated Directly
             </h2>
             <p className="text-sm text-[#242822]/80">
-              Online M-Pesa STK Push payments are paused during pilot testing. Our dispatch team
-              will confirm delivery timing and settlement with you directly on{" "}
+              Our dispatch team will confirm delivery timing and settlement with you on{" "}
               <span className="font-semibold text-[#102D25]">{order.customerPhone}</span>.
             </p>
           </div>

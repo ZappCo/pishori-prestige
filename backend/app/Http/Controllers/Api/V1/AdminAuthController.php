@@ -8,7 +8,6 @@ use App\Support\DtoMapper;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
 
 class AdminAuthController extends Controller
 {
@@ -53,7 +52,7 @@ class AdminAuthController extends Controller
             if (! hash_equals($configuredKey, (string) ($validated['inviteCode'] ?? ''))) {
                 return response()->json(['error' => 'Invalid administrator invite key.'], 403);
             }
-        } elseif ($adminExists && ! config('services.auth_bypass_demo') && app()->isProduction()) {
+        } elseif ($adminExists) {
             return response()->json([
                 'error' => 'Admin registration is closed. Set ADMIN_REGISTRATION_KEY to invite additional admins.',
             ], 403);
@@ -65,7 +64,6 @@ class AdminAuthController extends Controller
         }
 
         $user = User::query()->create([
-            'google_uid' => 'admin-pwd-' . Str::uuid()->toString(),
             'email' => $email,
             'name' => trim($validated['name']),
             'password_hash' => Hash::make($validated['password']),

@@ -118,6 +118,51 @@ export async function sendOrderEmail(params: {
   ).run(params.order.id, params.order.customerEmail, params.subject, fullText.slice(0, 600), deliveryStatus);
 }
 
+export async function sendOrderWhatsAppReceipt(order: Order): Promise<void> {
+  const token = process.env.WHATSAPP_ACCESS_TOKEN?.trim();
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim();
+  if (!token || !phoneNumberId) return;
+
+  const phone = order.customerPhone.replace(/\D/g, '').replace(/^0/, '254');
+  const itemSummary = order.items
+    .map((item) => `${item.productName} (${item.weightLabel}) x ${item.quantity}: ${formatKES(item.lineTotalKes)}`)
+    .join(', ')
+    .concat(`; Delivery: ${order.county}, ${order.town} — ${order.estateArea}`)
+    .slice(0, 900);
+
+  try {
+    const version = process.env.WHATSAPP_GRAPH_VERSION?.trim() || 'v27.0';
+    const response = await fetch(`https://graph.facebook.com/${version}/${phoneNumberId}/messages`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        to: phone,
+        type: 'template',
+        template: {
+          name: process.env.WHATSAPP_ORDER_TEMPLATE?.trim() || 'order_receipt',
+          language: { code: process.env.WHATSAPP_TEMPLATE_LANGUAGE?.trim() || 'en' },
+          components: [{
+            type: 'body',
+            parameters: [
+              { type: 'text', text: order.customerName },
+              { type: 'text', text: order.orderNumber },
+              { type: 'text', text: formatKES(order.totalKes) },
+              { type: 'text', text: itemSummary || 'Order items' },
+            ],
+          }],
+        },
+      }),
+    });
+    if (!response.ok) console.error(`WhatsApp order receipt failed with HTTP ${response.status}`);
+  } catch (error) {
+    console.error('WhatsApp order receipt request failed', error);
+  }
+}
+
 export async function sendContactInquiryEmail(params: {
   name: string;
   email: string;

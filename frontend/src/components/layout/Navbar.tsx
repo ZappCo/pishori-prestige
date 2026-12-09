@@ -28,7 +28,7 @@ export function Navbar({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, demoBypassEnabled, openAuthModal, signInDemoPreview } = useAuth();
+  const { user, openAuthModal } = useAuth();
   const { totalCount, openDrawer, cartBounceKey } = useCart();
   const [scrolled, setScrolled] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -74,9 +74,6 @@ export function Navbar({
   const handleAccountClick = async () => {
     if (user) {
       router.push("/account");
-    } else if (demoBypassEnabled) {
-      const previewUser = await signInDemoPreview("customer");
-      if (previewUser) router.push("/account");
     } else {
       openAuthModal("/account");
     }
@@ -99,22 +96,6 @@ export function Navbar({
               {settings.promo_banner_text || settings.store_tagline}
             </p>
             <div className="hidden sm:flex items-center gap-4 shrink-0 text-[#C5A46D]">
-              {demoBypassEnabled && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const nextRole = user?.role === "admin" ? "customer" : "admin";
-                    const u = await signInDemoPreview(nextRole);
-                    if (u) {
-                      router.push(nextRole === "admin" ? "/admin" : "/account");
-                    }
-                  }}
-                  className="inline-flex items-center gap-1 rounded-sm border border-[#C5A46D]/45 px-2.5 py-0.5 text-[11px] font-semibold hover:bg-[#173F32] transition-colors cursor-pointer"
-                >
-                  <Shield className="w-3 h-3" aria-hidden="true" />
-                  <span>{user?.role === "admin" ? "Switch to Customer" : "Preview Admin"}</span>
-                </button>
-              )}
               {user?.role === "admin" && (
                 <Link href="/admin" className="inline-flex items-center gap-1 hover:text-white transition-colors font-medium">
                   <Shield className="w-3.5 h-3.5" aria-hidden="true" />
@@ -288,7 +269,7 @@ export function Navbar({
                 }}
                 className="w-full min-h-12 rounded-sm border border-[#173F32] text-[#173F32] font-medium text-sm"
               >
-                {user ? `Signed in as ${user.name}` : "Sign in with Google"}
+                {user ? `Signed in as ${user.name}` : "Sign in"}
               </button>
             </div>
           </nav>

@@ -13,7 +13,6 @@ export interface CartItem {
   sku: string;
   unitPriceKes: number;
   quantity: number;
-  stockQuantity: number;
   imageUrl: string;
 }
 
@@ -89,22 +88,16 @@ export function CartProvider({
 
   const addItem = useCallback(
     (product: Product, variation: ProductVariation, quantity = 1, openOnAdd = true) => {
-      if (!variation.isAvailable || variation.stockQuantity <= 0) {
-        showToast(`${product.name} (${variation.weightLabel}) is currently out of stock.`, "error");
-        return;
-      }
-
       setItems((prev) => {
         const existing = prev.find((i) => i.variationId === variation.id);
         if (existing) {
-          const nextQty = Math.min(variation.stockQuantity, existing.quantity + quantity);
+          const nextQty = existing.quantity + quantity;
           return prev.map((i) =>
             i.variationId === variation.id
               ? {
                   ...i,
                   quantity: nextQty,
                   unitPriceKes: variation.priceKes,
-                  stockQuantity: variation.stockQuantity,
                 }
               : i
           );
@@ -119,8 +112,7 @@ export function CartProvider({
             weightLabel: variation.weightLabel,
             sku: variation.sku,
             unitPriceKes: variation.priceKes,
-            quantity: Math.min(variation.stockQuantity, Math.max(1, quantity)),
-            stockQuantity: variation.stockQuantity,
+            quantity: Math.max(1, quantity),
             imageUrl: variation.imageUrl,
           },
         ];
@@ -147,7 +139,7 @@ export function CartProvider({
     setItems((prev) =>
       prev.map((i) =>
         i.variationId === variationId
-          ? { ...i, quantity: Math.min(Math.max(1, i.stockQuantity), quantity) }
+          ? { ...i, quantity: Math.max(1, quantity) }
           : i
       )
     );
@@ -166,9 +158,8 @@ export function CartProvider({
             i.variationId === newVariation.id
               ? {
                   ...i,
-                  quantity: Math.min(newVariation.stockQuantity, i.quantity + target.quantity),
+                  quantity: i.quantity + target.quantity,
                   unitPriceKes: newVariation.priceKes,
-                  stockQuantity: newVariation.stockQuantity,
                 }
               : i
           );
@@ -182,8 +173,7 @@ export function CartProvider({
               weightLabel: newVariation.weightLabel,
               sku: newVariation.sku,
               unitPriceKes: newVariation.priceKes,
-              stockQuantity: newVariation.stockQuantity,
-              quantity: Math.min(newVariation.stockQuantity, i.quantity),
+              quantity: i.quantity,
               imageUrl: newVariation.imageUrl,
             }
           : i
@@ -213,11 +203,9 @@ export function CartProvider({
             weightLabel: match.variation.weightLabel,
             sku: match.variation.sku,
             unitPriceKes: match.variation.priceKes,
-            stockQuantity: match.variation.stockQuantity,
             imageUrl: match.variation.imageUrl,
           };
         })
-        .filter((i) => i.stockQuantity > 0)
     );
   }, []);
 

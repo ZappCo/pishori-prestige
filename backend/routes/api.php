@@ -5,7 +5,6 @@ use App\Http\Controllers\Api\V1\AdminAuthController;
 use App\Http\Controllers\Api\V1\AdminController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CatalogController;
-use App\Http\Controllers\Api\V1\MpesaController;
 use App\Http\Controllers\Api\V1\OrderController;
 use Illuminate\Support\Facades\Route;
 
@@ -18,18 +17,16 @@ Route::prefix('v1')->group(function () {
     Route::post('/newsletter', [CatalogController::class, 'subscribeNewsletter']);
     Route::post('/contact', [CatalogController::class, 'submitContact']);
 
-    // Google Auth & Session Exchange
+    // Email and password customer sessions
     Route::get('/auth/session', [AuthController::class, 'me'])->middleware('auth:sanctum');
-    Route::post('/auth/google', [AuthController::class, 'googleExchange']);
-    Route::post('/auth/demo-preview', [AuthController::class, 'demoPreview']);
+    Route::post('/auth/login', [AuthController::class, 'login']);
+    Route::post('/auth/register', [AuthController::class, 'register']);
     Route::delete('/auth/session', [AuthController::class, 'logout'])->middleware('auth:sanctum');
 
     // Admin Email/Password Auth
     Route::post('/admin/auth/login', [AdminAuthController::class, 'login']);
     Route::post('/admin/auth/register', [AdminAuthController::class, 'register']);
 
-    // Daraja M-Pesa Server Callback (no user auth; validated by webhook token & CheckoutRequestID)
-    Route::post('/payments/mpesa/callback', [MpesaController::class, 'callback']);
 
     // Authenticated Customer Endpoints (Guest checkout strictly disabled)
     Route::middleware('auth:sanctum')->group(function () {
@@ -42,8 +39,6 @@ Route::prefix('v1')->group(function () {
         Route::post('/orders', [OrderController::class, 'store']);
         Route::get('/orders/{orderNumber}', [OrderController::class, 'show']);
 
-        Route::post('/payments/mpesa/stk-push', [MpesaController::class, 'stkPush']);
-        Route::get('/payments/mpesa/status', [MpesaController::class, 'status']);
     });
 
     // Role-Protected Admin Endpoints

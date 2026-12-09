@@ -30,7 +30,6 @@ class PishoriCommerceTest extends TestCase
     public function test_order_recalculates_prices_on_server_and_blocks_customer_from_admin(): void
     {
         $customer = User::query()->create([
-            'google_uid' => 'test-uid-1',
             'email' => 'buyer@example.com',
             'name' => 'Test Buyer',
             'role' => 'customer',

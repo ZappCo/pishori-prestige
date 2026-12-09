@@ -33,7 +33,9 @@ export function getDb(): DatabaseSync {
   }
   if (!globalThis.__pishoriDbInitialized) {
     initializeSchema(globalThis.__pishoriDb);
-    seedDatabase(globalThis.__pishoriDb);
+    if (process.env.SEED_LOCAL_DATABASE === "true") {
+      seedDatabase(globalThis.__pishoriDb);
+    }
     globalThis.__pishoriDbInitialized = true;
   }
   return globalThis.__pishoriDb;
@@ -75,7 +77,6 @@ function initializeSchema(db: DatabaseSync) {
 
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      google_uid TEXT NOT NULL UNIQUE,
       email TEXT NOT NULL UNIQUE,
       name TEXT NOT NULL,
       avatar_url TEXT,
@@ -114,7 +115,7 @@ function initializeSchema(db: DatabaseSync) {
       delivery_fee_kes INTEGER NOT NULL,
       total_kes INTEGER NOT NULL,
       status TEXT NOT NULL DEFAULT 'Pending Payment',
-      payment_provider TEXT NOT NULL DEFAULT 'mpesa',
+      payment_provider TEXT NOT NULL DEFAULT 'pilot',
       payment_status TEXT NOT NULL DEFAULT 'unpaid',
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -140,13 +141,6 @@ function initializeSchema(db: DatabaseSync) {
       provider TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'pending',
       amount_kes INTEGER NOT NULL,
-      phone_number TEXT,
-      merchant_request_id TEXT,
-      checkout_request_id TEXT UNIQUE,
-      mpesa_receipt_number TEXT,
-      result_code INTEGER,
-      result_description TEXT,
-      raw_callback_json TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
@@ -183,6 +177,9 @@ function initializeSchema(db: DatabaseSync) {
     );
   `);
 
+  // Keep legacy payment columns and existing order history intact while removing stale integration settings.
+  db.prepare("DELETE FROM store_settings WHERE key IN (?, ?)").run("mpesa_enabled", "mpesa_environment");
+
   // Safe migration for existing SQLite databases created before password_hash existed
   const userCols = db.prepare("PRAGMA table_info(users)").all() as { name: string }[];
   if (!userCols.some((c) => c.name === "password_hash")) {
@@ -209,8 +206,6 @@ function seedDatabase(db: DatabaseSync) {
       delivery_upcountry_fee: "450",
       delivery_pickup_fee: "0",
       free_delivery_threshold_kes: "10000",
-      mpesa_enabled: "false",
-      mpesa_environment: process.env.MPESA_ENV || "sandbox",
       card_payments_enabled: "false",
       social_instagram: "https://instagram.com",
       social_facebook: "https://facebook.com",
@@ -423,7 +418,7 @@ function mapVariation(row: RawVariationRow): ProductVariation {
     sku: row.sku,
     priceKes: row.price_kes,
     stockQuantity: row.stock_quantity,
-    isAvailable: Boolean(row.is_available) && row.stock_quantity > 0,
+    isAvailable: true,
     imageUrl: row.image_url,
     sortOrder: row.sort_order,
   };
@@ -536,7 +531,6 @@ export function getUserById(id: number): User | null {
   const row = db.prepare("SELECT * FROM users WHERE id = ?").get(id) as
     | {
         id: number;
-        google_uid: string;
         email: string;
         name: string;
         avatar_url: string | null;
@@ -549,7 +543,6 @@ export function getUserById(id: number): User | null {
   if (!row) return null;
   return {
     id: row.id,
-    googleUid: row.google_uid,
     email: row.email,
     name: row.name,
     avatarUrl: row.avatar_url,
@@ -558,49 +551,6 @@ export function getUserById(id: number): User | null {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
-}
-
-export function upsertGoogleUser(input: {
-  googleUid: string;
-  email: string;
-  name: string;
-  avatarUrl: string | null;
-}): User {
-  const db = getDb();
-  const normalizedEmail = input.email.trim().toLowerCase();
-  const adminList = (process.env.ADMIN_EMAILS || "")
-    .split(",")
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
-  const shouldBeAdmin = adminList.includes(normalizedEmail);
-
-  // Prevent duplicate accounts by checking both google_uid and email
-  const existing = db
-    .prepare("SELECT * FROM users WHERE google_uid = ? OR lower(email) = ? LIMIT 1")
-    .get(input.googleUid, normalizedEmail) as
-    | {
-        id: number;
-        role: "customer" | "admin";
-      }
-    | undefined;
-
-  if (existing) {
-    const nextRole = shouldBeAdmin ? "admin" : existing.role;
-    db.prepare(
-      `UPDATE users
-       SET google_uid = ?, email = ?, name = ?, avatar_url = COALESCE(?, avatar_url), role = ?, updated_at = datetime('now')
-       WHERE id = ?`
-    ).run(input.googleUid, normalizedEmail, input.name, input.avatarUrl, nextRole, existing.id);
-    return getUserById(existing.id)!;
-  }
-
-  const res = db
-    .prepare(
-      `INSERT INTO users (google_uid, email, name, avatar_url, role)
-       VALUES (?, ?, ?, ?, ?)`
-    )
-    .run(input.googleUid, normalizedEmail, input.name, input.avatarUrl, shouldBeAdmin ? "admin" : "customer");
-  return getUserById(Number(res.lastInsertRowid))!;
 }
 
 export function getUserAddresses(userId: number): SavedAddress[] {
@@ -683,13 +633,6 @@ function hydrateOrders(db: DatabaseSync, rows: RawOrderRow[]): Order[] {
     provider: string;
     status: "pending" | "completed" | "failed";
     amount_kes: number;
-    phone_number: string | null;
-    merchant_request_id: string | null;
-    checkout_request_id: string | null;
-    mpesa_receipt_number: string | null;
-    result_code: number | null;
-    result_description: string | null;
-    raw_callback_json: string | null;
     created_at: string;
     updated_at: string;
   }[];
@@ -722,13 +665,6 @@ function hydrateOrders(db: DatabaseSync, rows: RawOrderRow[]): Order[] {
       provider: p.provider,
       status: p.status,
       amountKes: p.amount_kes,
-      phoneNumber: p.phone_number,
-      merchantRequestId: p.merchant_request_id,
-      checkoutRequestId: p.checkout_request_id,
-      mpesaReceiptNumber: p.mpesa_receipt_number,
-      resultCode: p.result_code,
-      resultDescription: p.result_description,
-      rawCallbackJson: p.raw_callback_json,
       createdAt: p.created_at,
       updatedAt: p.updated_at,
     });

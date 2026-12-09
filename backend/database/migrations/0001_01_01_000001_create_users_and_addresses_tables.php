@@ -9,7 +9,6 @@ return new class extends Migration {
     {
         Schema::create('users', function (Blueprint $table) {
             $table->id();
-            $table->string('google_uid', 128)->unique();
             $table->string('email', 191)->unique();
             $table->string('name', 160);
             $table->string('avatar_url', 512)->nullable();

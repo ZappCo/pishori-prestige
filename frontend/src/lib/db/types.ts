@@ -33,7 +33,6 @@ export interface Product {
 
 export interface User {
   id: number;
-  googleUid: string;
   email: string;
   name: string;
   avatarUrl: string | null;
@@ -75,13 +74,6 @@ export interface PaymentRecord {
   provider: string;
   status: "pending" | "completed" | "failed";
   amountKes: number;
-  phoneNumber: string | null;
-  merchantRequestId: string | null;
-  checkoutRequestId: string | null;
-  mpesaReceiptNumber: string | null;
-  resultCode: number | null;
-  resultDescription: string | null;
-  rawCallbackJson: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -125,8 +117,6 @@ export interface StoreSettings {
   delivery_upcountry_fee: string;
   delivery_pickup_fee: string;
   free_delivery_threshold_kes: string;
-  mpesa_enabled: string;
-  mpesa_environment: string;
   card_payments_enabled: string;
   social_instagram: string;
   social_facebook: string;

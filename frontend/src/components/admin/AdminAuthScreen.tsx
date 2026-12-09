@@ -22,8 +22,7 @@ type AuthMode = "login" | "register";
 
 export function AdminAuthScreen({ initialMode = "login" }: { initialMode?: AuthMode }) {
   const router = useRouter();
-  const { user, adminUser, continueWithGoogle, signInDemoPreview, demoBypassEnabled, refreshUser, authBusy } =
-    useAuth();
+  const { user, adminUser, refreshUser } = useAuth();
   const { showToast } = useToast();
 
   const [mode, setMode] = useState<AuthMode>(initialMode);
@@ -236,89 +235,6 @@ export function AdminAuthScreen({ initialMode = "login" }: { initialMode?: AuthM
             </button>
           </form>
 
-          {/* Divider */}
-          <div className="my-6 flex items-center gap-3 text-xs text-[#242822]/45 uppercase tracking-wider font-semibold">
-            <span className="flex-1 h-[1px] bg-[#EAE6DC]" />
-            <span>OR</span>
-            <span className="flex-1 h-[1px] bg-[#EAE6DC]" />
-          </div>
-
-          <div className="space-y-2.5">
-            <button
-              type="button"
-              disabled={authBusy}
-              onClick={() => void continueWithGoogle()}
-              className="w-full min-h-12 rounded-sm border border-[#D8D5CC] bg-white hover:bg-[#FAF8F1] text-sm font-semibold text-[#102D25] flex items-center justify-center gap-3 transition-colors cursor-pointer disabled:opacity-60"
-            >
-              <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  fill="#EA4335"
-                  d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"
-                />
-                <path
-                  fill="#4285F4"
-                  d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"
-                />
-                <path
-                  fill="#FBBC05"
-                  d="M5.3 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 9 0 10.6 0 12.3s.6 3.3 1.6 5l3.7-2.5z"
-                />
-                <path
-                  fill="#34A853"
-                  d="M12 23.5c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.8C3.5 20.9 7.4 23.5 12 23.5z"
-                />
-              </svg>
-              <span>Continue with Google</span>
-            </button>
-
-            {demoBypassEnabled && (
-              <button
-                type="button"
-                onClick={async () => {
-                  const u = await signInDemoPreview("admin");
-                  if (u) {
-                    router.push("/admin");
-                    router.refresh();
-                  }
-                }}
-                className="w-full min-h-11 rounded-sm border border-[#C5A46D]/60 bg-[#FAF8F1] hover:bg-[#EDE6D8] text-xs font-bold uppercase tracking-wider text-[#102D25] transition-colors cursor-pointer"
-              >
-                Enter Admin Preview (Quick Demo)
-              </button>
-            )}
-          </div>
-
-          <p className="mt-6 text-center text-sm text-[#242822]/70">
-            {mode === "login" ? (
-              <>
-                Don&apos;t have an Admin Account?{" "}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setError(null);
-                    setMode("register");
-                  }}
-                  className="font-semibold text-[#173F32] hover:underline cursor-pointer"
-                >
-                  Register Admin
-                </button>
-              </>
-            ) : (
-              <>
-                Already have an Admin Account?{" "}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setError(null);
-                    setMode("login");
-                  }}
-                  className="font-semibold text-[#173F32] hover:underline cursor-pointer"
-                >
-                  Sign In
-                </button>
-              </>
-            )}
-          </p>
         </div>
 
         <div className="flex items-center justify-between text-xs text-[#242822]/55">

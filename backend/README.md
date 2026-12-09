@@ -1,4 +1,4 @@
-# Pishori Prestige — Laravel 11 + MySQL Backend
+# Pishori Prestige — Laravel 12 + MySQL Backend
 
 REST API powering **Pishori Prestige** (`Pure by Nature. Prestige in Every Grain.`).
 
@@ -20,7 +20,7 @@ REST API powering **Pishori Prestige** (`Pure by Nature. Prestige in Every Grain
    cp .env.example .env
    php artisan key:generate
    ```
-   Create the MySQL database (`CREATE DATABASE pishori_prestige CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`) and set `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`, `FIREBASE_PROJECT_ID`, `ADMIN_EMAILS`, and `MPESA_*` credentials in `.env`.
+   Create the MySQL database (`CREATE DATABASE pishori_prestige CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`) and set `DB_DATABASE`, `DB_USERNAME`, and `DB_PASSWORD` in `.env`.
 
 3. **Run migrations & seeders:**
    ```bash

@@ -8,7 +8,6 @@ use App\Models\OrderItem;
 use App\Models\ProductVariation;
 use App\Models\SavedAddress;
 use App\Models\StoreSetting;
-use App\Services\MpesaDarajaService;
 use App\Services\OrderEmailService;
 use App\Services\OrderPricingService;
 use App\Support\DtoMapper;
@@ -52,7 +51,6 @@ class OrderController extends Controller
     public function store(
         Request $request,
         OrderPricingService $pricing,
-        MpesaDarajaService $mpesa,
         OrderEmailService $emailer
     ): JsonResponse {
         $user = $request->user();
@@ -65,7 +63,7 @@ class OrderController extends Controller
             'estateArea' => ['required', 'string', 'min:2', 'max:160'],
             'deliveryInstructions' => ['nullable', 'string', 'max:400'],
             'deliveryMethod' => ['required', 'in:nairobi_dispatch,upcountry_courier,pickup_point'],
-            'paymentProvider' => ['sometimes', 'in:pilot,mpesa,card'],
+            'paymentProvider' => ['sometimes', 'in:pilot,card'],
             'saveAddress' => ['sometimes', 'boolean'],
             'addressLabel' => ['nullable', 'string', 'max:60'],
             'items' => ['required', 'array', 'min:1'],
@@ -81,7 +79,9 @@ class OrderController extends Controller
         }
 
         $settings = StoreSetting::allAsMap();
-        $normalizedPhone = $mpesa->normalizePhone($validated['customerPhone']);
+        $normalizedPhone = preg_replace('/[\s()-]/', '', $validated['customerPhone']);
+        if (str_starts_with($normalizedPhone, '+254')) $normalizedPhone = '0' . substr($normalizedPhone, 4);
+        elseif (str_starts_with($normalizedPhone, '254')) $normalizedPhone = '0' . substr($normalizedPhone, 3);
 
         $result = DB::transaction(function () use ($user, $validated, $qtyByVariation, $settings, $pricing, $normalizedPhone) {
             $subtotalKes = 0;
@@ -94,17 +94,12 @@ class OrderController extends Controller
                     ->lockForUpdate()
                     ->first();
 
-                if (! $variation || ! $variation->product?->is_active || ! $variation->is_available) {
+                if (! $variation || ! $variation->product?->is_active) {
                     return response()->json([
                         'error' => 'One or more selected rice packs are currently unavailable.',
                     ], 400);
                 }
 
-                if ($variation->stock_quantity < $quantity) {
-                    return response()->json([
-                        'error' => "Insufficient stock for {$variation->product->name} ({$variation->weight_label}). Available: {$variation->stock_quantity}.",
-                    ], 409);
-                }
 
                 $lineTotal = $variation->price_kes * $quantity;
                 $subtotalKes += $lineTotal;
@@ -181,6 +176,7 @@ class OrderController extends Controller
             "Thank you, {$result->customer_name}. Your order {$result->order_number} is awaiting payment confirmation.",
             'Complete payment via your selected payment method to trigger dispatch preparation.'
         );
+        $emailer->sendWhatsAppOrderReceipt($result);
 
         return response()->json(['order' => DtoMapper::order($result)], 201);
     }

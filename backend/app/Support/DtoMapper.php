@@ -14,7 +14,6 @@ class DtoMapper
     {
         return [
             'id' => $u->id,
-            'googleUid' => $u->google_uid,
             'email' => $u->email,
             'name' => $u->name,
             'avatarUrl' => $u->avatar_url,
@@ -50,7 +49,7 @@ class DtoMapper
             'sku' => $v->sku,
             'priceKes' => (int) $v->price_kes,
             'stockQuantity' => (int) $v->stock_quantity,
-            'isAvailable' => (bool) $v->is_available && $v->stock_quantity > 0,
+            'isAvailable' => true,
             'imageUrl' => $v->image_url,
             'sortOrder' => (int) $v->sort_order,
         ];
@@ -118,12 +117,6 @@ class DtoMapper
                 'provider' => $p->provider,
                 'status' => $p->status,
                 'amountKes' => (int) $p->amount_kes,
-                'phoneNumber' => $p->phone_number,
-                'merchantRequestId' => $p->merchant_request_id,
-                'checkoutRequestId' => $p->checkout_request_id,
-                'mpesaReceiptNumber' => $p->mpesa_receipt_number,
-                'resultCode' => $p->result_code,
-                'resultDescription' => $p->result_description,
                 'createdAt' => $p->created_at?->toISOString(),
                 'updatedAt' => $p->updated_at?->toISOString(),
             ])->values()->all(),

@@ -24,7 +24,7 @@ const SAMPLE_REVIEWS = [
     location: "Nakuru",
     pack: "5 KG Pouch",
     quote:
-      "Cleanly sorted with zero stray husks, and ordering the exact pack size with M-Pesa checkout was effortless.",
+      "Cleanly sorted with zero stray husks, and ordering the exact pack size was effortless.",
   },
 ];
 

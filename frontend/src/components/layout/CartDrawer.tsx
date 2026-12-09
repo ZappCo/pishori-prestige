@@ -12,7 +12,7 @@ import type { Product } from "@/lib/db/types";
 
 export function CartDrawer({ catalogProducts }: { catalogProducts: Product[] }) {
   const router = useRouter();
-  const { user, demoBypassEnabled, openAuthModal, signInDemoPreview } = useAuth();
+  const { user, openAuthModal } = useAuth();
   const {
     items,
     totalCount,
@@ -40,13 +40,6 @@ export function CartDrawer({ catalogProducts }: { catalogProducts: Product[] }) 
   const handleCheckout = async () => {
     closeDrawer();
     if (!user) {
-      if (demoBypassEnabled) {
-        const previewUser = await signInDemoPreview("customer");
-        if (previewUser) {
-          router.push("/checkout");
-          return;
-        }
-      }
       openAuthModal("/checkout");
       return;
     }
@@ -124,8 +117,7 @@ export function CartDrawer({ catalogProducts }: { catalogProducts: Product[] }) 
               ) : (
                 items.map((item) => {
                   const productObj = catalogProducts.find((p) => p.id === item.productId);
-                  const availableVariations =
-                    productObj?.variations.filter((v) => v.isAvailable && v.stockQuantity > 0) ?? [];
+                const availableVariations = productObj?.variations ?? [];
 
                   return (
                     <div
@@ -209,7 +201,6 @@ export function CartDrawer({ catalogProducts }: { catalogProducts: Product[] }) 
                             <button
                               type="button"
                               onClick={() => updateQuantity(item.variationId, item.quantity + 1)}
-                              disabled={item.quantity >= item.stockQuantity}
                               aria-label="Increase quantity"
                               className="w-8 h-8 inline-flex items-center justify-center text-[#102D25] hover:bg-[#EDE6D8] rounded-r-sm transition-colors disabled:opacity-40 cursor-pointer"
                             >
@@ -246,8 +237,8 @@ export function CartDrawer({ catalogProducts }: { catalogProducts: Product[] }) 
                     onClick={() => void handleCheckout()}
                     className="w-full min-h-12 inline-flex items-center justify-center gap-2 rounded-sm bg-[#173F32] hover:bg-[#102D25] text-[#FAF8F1] text-sm font-semibold tracking-wide px-6 py-3 transition-colors cursor-pointer"
                   >
-                    {!user && !demoBypassEnabled && <Lock className="w-4 h-4 text-[#C5A46D]" aria-hidden="true" />}
-                    <span>{user || demoBypassEnabled ? "Proceed to Checkout" : "Continue with Google to Checkout"}</span>
+                    {!user && <Lock className="w-4 h-4 text-[#C5A46D]" aria-hidden="true" />}
+                    <span>{user ? "Proceed to Checkout" : "Sign in to Checkout"}</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                   <Link

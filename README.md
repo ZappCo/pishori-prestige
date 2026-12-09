@@ -5,7 +5,7 @@
 ## Project Architecture
 
 - `frontend/` — Next.js 16 (App Router, TypeScript, Tailwind CSS v4, Framer Motion) storefront, multi-step checkout, customer account dashboard, and admin console.
-- `backend/` — Laravel 11 REST API + MySQL (`InnoDB`) schema, Eloquent models, Sanctum + Firebase Google ID Token verification, Safaricom M-Pesa Daraja service, and admin RBAC endpoints.
+- `backend/` — Laravel 12 REST API + MySQL (`InnoDB`) schema, Eloquent models, Sanctum + email/password authentication, manual order settlement, and admin RBAC endpoints.
 
 ## Running Locally
 

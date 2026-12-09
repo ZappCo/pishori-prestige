@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  AlertTriangle,
   ArrowUpRight,
   BarChart3,
   Bell,
@@ -23,7 +22,6 @@ import {
   Settings as SettingsIcon,
   ShoppingBag,
   ShoppingCart,
-  Tag,
   Trash2,
   TrendingUp,
   Upload,
@@ -45,7 +43,6 @@ import type { Order, Product, ProductVariation, StoreSettings } from "@/lib/db/t
 type AdminTab =
   | "overview"
   | "products"
-  | "inventory"
   | "orders"
   | "customers"
   | "notifications"
@@ -59,17 +56,7 @@ interface OverviewData {
     completedOrders: number;
     cancelledOrders?: number;
     totalCustomers: number;
-    lowStockCount: number;
   };
-  lowStockVariations: {
-    id: number;
-    sku: string;
-    weightLabel: string;
-    stockQuantity: number;
-    priceKes: number;
-    imageUrl?: string;
-    productName: string;
-  }[];
   recentEmails: {
     id: number;
     recipient_email: string;
@@ -98,7 +85,6 @@ interface OverviewData {
     imageUrl: string;
     totalSold: number;
     totalRevenueKes: number;
-    stockQuantity: number;
   }[];
   countyBreakdown?: {
     county: string;
@@ -121,7 +107,6 @@ interface AdminCustomerRow {
 const SIDEBAR_ITEMS: { id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: "overview", label: "Dashboard", icon: BarChart3 },
   { id: "products", label: "Products", icon: Package },
-  { id: "inventory", label: "Stock & SKUs", icon: Tag },
   { id: "orders", label: "Orders", icon: ShoppingCart },
   { id: "customers", label: "Customers", icon: Users },
   { id: "notifications", label: "Inquiries & Logs", icon: Mail },
@@ -155,6 +140,9 @@ export function AdminClient() {
   const [newProdSub, setNewProdSub] = useState("");
   const [newProdDesc, setNewProdDesc] = useState("");
   const [newProdImg, setNewProdImg] = useState("/images/pishori-pouch-pack.jpg");
+  const [newProdWeightLabel, setNewProdWeightLabel] = useState("1 KG");
+  const [newProdWeightKg, setNewProdWeightKg] = useState("1");
+  const [newProdPriceKes, setNewProdPriceKes] = useState("");
 
   // Edit / Delete Product state
   const [editingProductId, setEditingProductId] = useState<number | null>(null);
@@ -177,7 +165,6 @@ export function AdminClient() {
   const [newVarKg, setNewVarKg] = useState("1");
   const [newVarSku, setNewVarSku] = useState("");
   const [newVarPrice, setNewVarPrice] = useState("400");
-  const [newVarStock, setNewVarStock] = useState("50");
 
   const [selectedCustomerEmail, setSelectedCustomerEmail] = useState<string | null>(null);
 
@@ -257,7 +244,7 @@ export function AdminClient() {
 
   const handleUpdateVariation = async (
     variation: ProductVariation,
-    patch: Partial<{ priceKes: number; stockQuantity: number; sku: string; isAvailable: boolean; imageUrl: string }>
+    patch: Partial<{ priceKes: number; sku: string; imageUrl: string }>
   ) => {
     const res = await fetch(`/api/admin/variations/${variation.id}`, {
       method: "PATCH",
@@ -289,6 +276,12 @@ export function AdminClient() {
         benefits: ["Unblended Pure Mwea Pishori grain"],
         faqs: [],
         galleryImages: [newProdImg],
+        initialVariation: {
+          weightLabel: newProdWeightLabel,
+          weightKg: Number(newProdWeightKg),
+          sku: `PP-${newProdSlug.toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 35)}-${newProdWeightKg.replace(/\./g, "-")}KG`,
+          priceKes: Number(newProdPriceKes),
+        },
         featured: true,
         isActive: true,
       }),
@@ -303,6 +296,9 @@ export function AdminClient() {
       setNewProdSlug("");
       setNewProdSub("");
       setNewProdDesc("");
+      setNewProdWeightLabel("1 KG");
+      setNewProdWeightKg("1");
+      setNewProdPriceKes("");
       showToast("Product created.");
       void loadAll();
     }
@@ -399,8 +395,6 @@ export function AdminClient() {
         weightKg: Number(newVarKg),
         sku: newVarSku,
         priceKes: Number(newVarPrice),
-        stockQuantity: Number(newVarStock),
-        isAvailable: Number(newVarStock) > 0,
         imageUrl: Number(newVarKg) >= 10 ? "/images/pishori-sack-pack.jpg" : "/images/pishori-pouch-pack.jpg",
         sortOrder: 9,
       }),
@@ -461,8 +455,6 @@ export function AdminClient() {
       ? "Dashboard Overview"
       : tab === "products"
       ? "Products & Variations"
-      : tab === "inventory"
-      ? "Stock & SKU Control"
       : tab === "orders"
       ? "Order Management"
       : tab === "customers"
@@ -477,7 +469,7 @@ export function AdminClient() {
     year: "numeric",
   });
 
-  const alertCount = (overview?.metrics.lowStockCount ?? 0) + (overview?.metrics.pendingOrders ?? 0);
+  const alertCount = overview?.metrics.pendingOrders ?? 0;
 
   return (
     <div className="min-h-screen flex bg-[#F7F6F2] text-[#242822]">
@@ -793,7 +785,6 @@ export function AdminClient() {
                               <th className="py-2.5 px-3 rounded-l-xs">Product Name</th>
                               <th className="py-2.5 px-3">Total Sold</th>
                               <th className="py-2.5 px-3">Total Revenue</th>
-                              <th className="py-2.5 px-3 rounded-r-xs">Stock / SKU</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#F2EFE8]">
@@ -825,17 +816,6 @@ export function AdminClient() {
                                 </td>
                                 <td className="py-3.5 px-3 font-semibold tabular-nums text-[#102D25]">
                                   {formatKES(item.totalRevenueKes)}
-                                </td>
-                                <td className="py-3.5 px-3">
-                                  <span
-                                    className={`inline-flex whitespace-nowrap rounded-sm px-2.5 py-0.5 text-xs font-semibold ${
-                                      item.stockQuantity <= 20
-                                        ? "bg-[#C5A46D]/20 text-[#7A5B21]"
-                                        : "bg-[#173F32]/10 text-[#173F32]"
-                                    }`}
-                                  >
-                                    {item.stockQuantity} in stock
-                                  </span>
                                 </td>
                               </tr>
                             ))}
@@ -890,10 +870,10 @@ export function AdminClient() {
                       </div>
                     </section>
 
-                    {/* Orders & Stock Breakdown Donuts Card */}
+                    {/* Orders Breakdown Donuts Card */}
                     <section className="rounded-sm bg-white border border-[#EAE6DC] p-6 space-y-6">
                       <h2 className="text-base font-bold text-[#102D25]">
-                        Orders &amp; Inventory Health
+                        Order Fulfillment
                       </h2>
 
                       <DonutSummary
@@ -917,9 +897,9 @@ export function AdminClient() {
 
                       <div className="pt-5 border-t border-[#F2EFE8]">
                         <DonutSummary
-                          title="Fulfillment & Stock Status"
-                          centerLabel="Low Stock"
-                          centerValue={String(overview.metrics.lowStockCount)}
+                          title="Fulfillment Status"
+                          centerLabel="Pending"
+                          centerValue={String(overview.metrics.pendingOrders)}
                           segments={[
                             {
                               label: `Completed (${overview.metrics.completedOrders})`,
@@ -930,11 +910,6 @@ export function AdminClient() {
                               label: `Pending (${overview.metrics.pendingOrders})`,
                               value: overview.metrics.pendingOrders,
                               color: "#C5A46D",
-                            },
-                            {
-                              label: `Low Stock (${overview.metrics.lowStockCount})`,
-                              value: overview.metrics.lowStockCount,
-                              color: "#9E2A2B",
                             },
                           ]}
                         />
@@ -1005,6 +980,23 @@ export function AdminClient() {
                         onChange={(e) => setNewProdDesc(e.target.value)}
                         className="w-full rounded-sm border border-[#C5A46D]/40 p-3.5 text-sm"
                       />
+                      <fieldset className="rounded-sm border border-[#C5A46D]/40 p-4 space-y-3">
+                        <legend className="px-1 text-sm font-semibold text-[#102D25]">Initial pack and pricing</legend>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <label className="space-y-1 text-xs font-medium text-[#242822]/75">
+                            Pack label
+                            <input required maxLength={40} value={newProdWeightLabel} onChange={(e) => setNewProdWeightLabel(e.target.value)} placeholder="1 KG" className="w-full min-h-11 rounded-sm border border-[#C5A46D]/40 px-3 text-sm text-[#242822]" />
+                          </label>
+                          <label className="space-y-1 text-xs font-medium text-[#242822]/75">
+                            Weight (KG)
+                            <input required type="number" min="0.01" step="0.01" value={newProdWeightKg} onChange={(e) => setNewProdWeightKg(e.target.value)} className="w-full min-h-11 rounded-sm border border-[#C5A46D]/40 px-3 text-sm text-[#242822]" />
+                          </label>
+                          <label className="space-y-1 text-xs font-medium text-[#242822]/75">
+                            Price (KES)
+                            <input required type="number" min="1" step="1" value={newProdPriceKes} onChange={(e) => setNewProdPriceKes(e.target.value)} placeholder="e.g. 350" className="w-full min-h-11 rounded-sm border border-[#C5A46D]/40 px-3 text-sm text-[#242822]" />
+                          </label>
+                        </div>
+                      </fieldset>
                       <div className="flex flex-wrap items-center gap-4">
                         <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#102D25] cursor-pointer">
                           <Upload className="w-4 h-4" />
@@ -1296,14 +1288,6 @@ export function AdminClient() {
                             onChange={(e) => setNewVarPrice(e.target.value)}
                             className="rounded-xs border border-[#C5A46D]/40 px-2.5 py-2 text-xs"
                           />
-                          <input
-                            required
-                            type="number"
-                            placeholder="Stock"
-                            value={newVarStock}
-                            onChange={(e) => setNewVarStock(e.target.value)}
-                            className="rounded-xs border border-[#C5A46D]/40 px-2.5 py-2 text-xs"
-                          />
                           <button
                             type="submit"
                             className="rounded-xs bg-[#173F32] text-white text-xs font-bold uppercase cursor-pointer"
@@ -1320,7 +1304,6 @@ export function AdminClient() {
                               <th className="py-2.5 pr-3">Pack</th>
                               <th className="py-2.5 pr-3">SKU</th>
                               <th className="py-2.5 pr-3">Price (KES)</th>
-                              <th className="py-2.5 pr-3">Stock</th>
                               <th className="py-2.5 pr-3">Image</th>
                               <th className="py-2.5">Save</th>
                             </tr>
@@ -1339,57 +1322,6 @@ export function AdminClient() {
                       </div>
                     </div>
                   ))}
-                </div>
-              )}
-
-              {/* INVENTORY / LOW STOCK TAB */}
-              {tab === "inventory" && overview && (
-                <div className="rounded-sm bg-white border border-[#EAE6DC] p-6 space-y-5">
-                  <div className="flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-2.5">
-                      <AlertTriangle className="w-5 h-5 text-[#C5A46D]" />
-                      <h2 className="font-serif text-2xl font-semibold text-[#102D25]">
-                        Low-Stock SKUs (&le; 20 packs)
-                      </h2>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setTab("products")}
-                      className="text-xs font-bold uppercase tracking-wider text-[#173F32] underline cursor-pointer"
-                    >
-                      Edit All Stock Levels
-                    </button>
-                  </div>
-
-                  {overview.lowStockVariations.length === 0 ? (
-                    <p className="text-sm text-[#242822]/70">All variations have healthy inventory.</p>
-                  ) : (
-                    <div className="divide-y divide-[#F2EFE8]">
-                      {overview.lowStockVariations.map((v) => (
-                        <div key={v.id} className="py-3.5 flex items-center justify-between gap-4 text-sm">
-                          <div className="flex items-center gap-3">
-                            <img
-                              src={v.imageUrl || "/images/pishori-sack-pack.jpg"}
-                              alt={v.productName}
-                              className="w-10 h-10 rounded-sm object-cover border border-[#EAE6DC]"
-                            />
-                            <div>
-                              <p className="font-semibold text-[#102D25]">
-                                {v.productName} — {v.weightLabel}
-                              </p>
-                              <p className="text-xs text-[#242822]/60 font-mono">{v.sku}</p>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-4">
-                            <span className="font-semibold text-[#102D25]">{formatKES(v.priceKes)}</span>
-                            <span className="rounded-sm bg-[#9E2A2B]/10 text-[#9E2A2B] px-3 py-1 text-xs font-bold">
-                              {v.stockQuantity} left
-                            </span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
                 </div>
               )}
 
@@ -1725,19 +1657,6 @@ export function AdminClient() {
                         <label className="inline-flex items-center gap-2 cursor-pointer">
                           <input
                             type="checkbox"
-                            checked={settings.mpesa_enabled === "true"}
-                            onChange={(e) =>
-                              setSettings((prev) =>
-                                prev ? { ...prev, mpesa_enabled: e.target.checked ? "true" : "false" } : prev
-                              )
-                            }
-                            className="accent-[#173F32]"
-                          />
-                          <span>Enable M-Pesa Daraja</span>
-                        </label>
-                        <label className="inline-flex items-center gap-2 cursor-pointer">
-                          <input
-                            type="checkbox"
                             checked={settings.card_payments_enabled === "true"}
                             onChange={(e) =>
                               setSettings((prev) =>
@@ -2004,13 +1923,12 @@ function VariationEditorRow({
   variation: ProductVariation;
   onSave: (
     v: ProductVariation,
-    patch: Partial<{ priceKes: number; stockQuantity: number; sku: string; isAvailable: boolean; imageUrl: string }>
+    patch: Partial<{ priceKes: number; sku: string; imageUrl: string }>
   ) => Promise<void>;
   onUpload: (file: File) => Promise<string | null>;
 }) {
   const [sku, setSku] = useState(variation.sku);
   const [price, setPrice] = useState(String(variation.priceKes));
-  const [stock, setStock] = useState(String(variation.stockQuantity));
   const [imageUrl, setImageUrl] = useState(variation.imageUrl);
   const [saving, setSaving] = useState(false);
 
@@ -2032,15 +1950,6 @@ function VariationEditorRow({
           value={price}
           onChange={(e) => setPrice(e.target.value)}
           className="w-24 rounded-xs border border-[#C5A46D]/40 px-2.5 py-1.5 tabular-nums"
-        />
-      </td>
-      <td className="py-3 pr-3">
-        <input
-          type="number"
-          aria-label={`Stock quantity for ${variation.weightLabel}`}
-          value={stock}
-          onChange={(e) => setStock(e.target.value)}
-          className="w-20 rounded-xs border border-[#C5A46D]/40 px-2.5 py-1.5 tabular-nums"
         />
       </td>
       <td className="py-3 pr-3">
@@ -2070,8 +1979,6 @@ function VariationEditorRow({
             await onSave(variation, {
               sku,
               priceKes: Number(price),
-              stockQuantity: Number(stock),
-              isAvailable: Number(stock) > 0,
               imageUrl,
             });
             setSaving(false);

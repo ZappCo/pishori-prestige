@@ -39,9 +39,9 @@ export default async function PolicyPage({
       <div className="max-w-3xl mx-auto px-4 py-16 space-y-6">
         <h1 className="font-serif text-4xl font-semibold text-[#102D25]">Privacy Policy</h1>
         <p className="text-sm text-[#242822]/85 leading-relaxed">
-          Pishori Prestige uses Google Authentication solely to verify your identity, maintain
+          Pishori Prestige uses account authentication to manage your orders, maintain
           your order history, save delivery preferences, and dispatch order status notifications.
-          Payment credentials such as M-Pesa PINs are never collected or stored by our servers.
+          Payment credentials are not collected or stored by our servers.
         </p>
         <Link href="/" className="inline-block text-xs font-bold uppercase tracking-wider text-[#173F32] underline">
           Return Home

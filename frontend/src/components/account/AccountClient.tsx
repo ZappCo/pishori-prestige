@@ -27,19 +27,7 @@ export function AccountClient({
   initialOrders: Order[];
   initialAddresses: SavedAddress[];
 }) {
-  const {
-    user,
-    continueWithGoogle,
-    signInDevSandbox,
-    signInDemoPreview,
-    signOut,
-    refreshUser,
-    authBusy,
-    authError,
-    googleConfigured,
-    devAuthAllowed,
-    demoBypassEnabled,
-  } = useAuth();
+  const { user, openAuthModal, signOut, refreshUser } = useAuth();
   const { showToast } = useToast();
 
   const [tab, setTab] = useState<Tab>("orders");
@@ -94,75 +82,7 @@ export function AccountClient({
   const [addingAddr, setAddingAddr] = useState(false);
 
   if (!user) {
-    return (
-      <div className="max-w-lg mx-auto px-4 py-20 text-center">
-        <div className="rounded-md bg-white border border-[#C5A46D]/35 p-8 sm:p-10 shadow-xs">
-          <div className="w-14 h-14 rounded-sm bg-[#EDE6D8] flex items-center justify-center mx-auto mb-5">
-            <UserIcon className="w-6 h-6 text-[#173F32]" />
-          </div>
-          <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#102D25]">
-            Your Pishori Prestige Account
-          </h1>
-          <p className="mt-3 text-sm text-[#242822]/80 leading-relaxed">
-            Sign in with your Google account to view your order history, track deliveries, and
-            manage saved addresses.
-          </p>
-
-          {authError && (
-            <div className="mt-4 rounded-sm border border-[#9E2A2B]/30 bg-[#9E2A2B]/10 p-3 text-sm text-[#7F1D1D]">
-              {authError}
-            </div>
-          )}
-
-          <button
-            type="button"
-            disabled={authBusy}
-            onClick={() => void continueWithGoogle()}
-            className="mt-6 w-full min-h-12 rounded-sm bg-[#173F32] hover:bg-[#102D25] text-[#FAF8F1] font-semibold px-6 py-3.5 transition-colors cursor-pointer disabled:opacity-60"
-          >
-            {authBusy ? "Connecting to Google..." : "Continue with Google"}
-          </button>
-
-          {demoBypassEnabled && (
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => void signInDemoPreview("customer")}
-                className="min-h-11 rounded-sm bg-[#EDE6D8] hover:bg-[#e3dac7] text-xs font-bold text-[#102D25] cursor-pointer"
-              >
-                Preview Customer
-              </button>
-              <button
-                type="button"
-                onClick={() => void signInDemoPreview("admin")}
-                className="min-h-11 rounded-sm border border-[#C5A46D] bg-white hover:bg-[#EDE6D8] text-xs font-bold text-[#102D25] cursor-pointer"
-              >
-                Preview Admin
-              </button>
-            </div>
-          )}
-
-          {!googleConfigured && devAuthAllowed && !demoBypassEnabled && (
-            <div className="mt-5 pt-5 border-t border-[#EDE6D8] grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => void signInDevSandbox("customer")}
-                className="min-h-11 rounded-sm border border-[#173F32]/30 text-xs font-bold text-[#102D25] hover:bg-[#EDE6D8] cursor-pointer"
-              >
-                Dev Customer
-              </button>
-              <button
-                type="button"
-                onClick={() => void signInDevSandbox("admin")}
-                className="min-h-11 rounded-sm border border-[#C5A46D]/60 bg-[#EDE6D8]/60 text-xs font-bold text-[#102D25] hover:bg-[#EDE6D8] cursor-pointer"
-              >
-                Dev Admin
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-    );
+    return <div className="max-w-lg mx-auto px-4 py-20 text-center"><div className="rounded-md bg-white border border-[#C5A46D]/35 p-8"><h1 className="font-serif text-3xl font-semibold text-[#102D25]">Your Pishori Prestige Account</h1><p className="mt-3 text-sm">Sign in or create an account to view orders and manage saved addresses.</p><button type="button" onClick={() => openAuthModal("/account")} className="mt-6 min-h-12 rounded-sm bg-[#173F32] text-white px-6">Sign in or create account</button></div></div>;
   }
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -244,7 +164,7 @@ export function AccountClient({
           )}
           <div>
             <p className="text-xs uppercase tracking-[0.2em] text-[#C5A46D] font-bold">
-              {user.role === "admin" ? "Store Administrator" : "Verified Google Account"}
+              {user.role === "admin" ? "Store Administrator" : "Account"}
             </p>
             <h1 className="font-serif text-3xl font-semibold text-[#102D25]">{user.name}</h1>
             <p className="text-sm text-[#242822]/75">{user.email}</p>
