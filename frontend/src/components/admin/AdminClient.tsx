@@ -1664,18 +1664,27 @@ export function AdminClient() {
                       <div className="p-12 text-center text-sm text-[#242822]/65">No matching orders found. Try changing your filters.</div>
                     ) : (
                       <>
-                        <div className="hidden grid-cols-[minmax(170px,1.1fr)_minmax(180px,1.2fr)_minmax(150px,1fr)_minmax(110px,.7fr)_minmax(120px,.8fr)_auto] gap-4 border-b border-[#EAE6DC] px-5 py-3 text-[10px] font-bold uppercase tracking-[0.12em] text-[#242822]/55 lg:grid">
-                          <span>Order</span><span>Customer</span><span>Status</span><span>Total</span><span>Date</span><span>Details</span>
+                        <div className="hidden grid-cols-[minmax(180px,1.1fr)_minmax(220px,1.3fr)_minmax(145px,.95fr)_minmax(110px,.7fr)_minmax(125px,.8fr)_minmax(160px,1fr)] gap-4 border-b border-[#EAE6DC] px-5 py-3 text-[10px] font-bold uppercase tracking-[0.12em] text-[#242822]/55 lg:grid">
+                          <span>Order</span><span>Customer</span><span className="text-left">Status</span><span className="text-left">Total</span><span className="text-left">Date</span><span className="text-right">Update</span>
                         </div>
                         <div className="divide-y divide-[#F0EDE6]">
                           {filteredOrders.map((order, index) => {
-                            const statusTone = order.status === "Delivered"
-                              ? "bg-[#E5F3E9] text-[#276641]"
-                              : order.status === "Cancelled"
+                            const displayStatus = order.status === "Cancelled" || order.status === "Delivered"
+                              ? order.status
+                              : order.paymentStatus === "paid" && order.status === "Pending Payment"
+                              ? "Paid"
+                              : order.paymentStatus !== "paid" && order.status === "Paid"
+                              ? "Pending Payment"
+                              : order.status;
+                            const statusTone = displayStatus === "Delivered"
+                              ? "bg-[#FCE8D5] text-[#9A4D16]"
+                              : displayStatus === "Cancelled"
                               ? "bg-[#FBE9E7] text-[#9E2A2B]"
-                              : order.status === "Pending Payment"
+                              : displayStatus === "Pending Payment" || displayStatus === "Paid"
                               ? "bg-[#FFF2CC] text-[#80621F]"
-                              : "bg-[#E8F0EC] text-[#173F32]";
+                              : displayStatus === "Ready for Dispatch" || displayStatus === "Out for Delivery"
+                              ? "bg-[#E4EFF7] text-[#315C79]"
+                              : "bg-[#E5F3E9] text-[#276641]";
                             const initials = order.customerName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
                             return (
                               <motion.div
@@ -1683,12 +1692,12 @@ export function AdminClient() {
                                 initial={{ opacity: 0, y: 5 }}
                                 animate={{ opacity: 1, y: 0 }}
                                 transition={{ duration: 0.18, delay: Math.min(index * 0.025, 0.2) }}
-                                className="grid gap-3 px-4 py-4 transition-colors hover:bg-[#FCFBF8] sm:px-5 lg:grid-cols-[minmax(170px,1.1fr)_minmax(180px,1.2fr)_minmax(150px,1fr)_minmax(110px,.7fr)_minmax(120px,.8fr)_auto] lg:items-center lg:gap-4"
+                                className="grid gap-3 px-4 py-4 transition-colors hover:bg-[#FCFBF8] sm:px-5 lg:grid-cols-[minmax(180px,1.1fr)_minmax(220px,1.3fr)_minmax(145px,.95fr)_minmax(110px,.7fr)_minmax(125px,.8fr)_minmax(160px,1fr)] lg:items-center lg:gap-4"
                               >
                                 <div className="flex items-center justify-between gap-3 lg:block">
                                   <div>
                                     <span className="text-[9px] font-bold uppercase tracking-wider text-[#8B6A32] lg:hidden">Order</span>
-                                    <p className="font-mono text-sm font-semibold text-[#102D25]">{order.orderNumber}</p>
+                                    <button type="button" onClick={() => setViewingOrder(order)} aria-label={`View details for order ${order.orderNumber}`} className="font-mono text-left text-sm font-semibold text-[#102D25] underline decoration-[#C5A46D]/55 underline-offset-4 transition hover:text-[#8B6A32] hover:decoration-[#8B6A32]">{order.orderNumber}</button>
                                   </div>
                                   <p className="text-sm font-semibold tabular-nums text-[#102D25] lg:hidden">{formatKES(order.totalKes)}</p>
                                 </div>
@@ -1701,26 +1710,24 @@ export function AdminClient() {
                                 </div>
                                 <div className="flex items-center justify-between gap-3 lg:block">
                                   <span className="text-[9px] font-bold uppercase tracking-wider text-[#242822]/45 lg:hidden">Status</span>
-                                  <div className="flex flex-wrap items-center justify-end gap-1.5 lg:justify-start">
-                                    <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${statusTone}`}>{order.status}</span>
-                                    <span className={`rounded-full px-2 py-1 text-[9px] font-semibold ${order.paymentStatus === "paid" ? "bg-[#173F32] text-white" : "bg-[#F2EFE8] text-[#625E54]"}`}>{order.paymentStatus}</span>
+                                  <div className="flex flex-wrap items-center justify-start gap-1.5">
+                                    <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${statusTone}`}>{displayStatus}</span>
                                   </div>
                                 </div>
-                                <p className="hidden text-sm font-semibold tabular-nums text-[#102D25] lg:block">{formatKES(order.totalKes)}</p>
-                                <p className="text-[11px] text-[#242822]/60 lg:text-sm">{new Date(order.createdAt).toLocaleDateString("en-KE", { day: "numeric", month: "short", year: "numeric" })}</p>
-                                <div className="flex items-center justify-between gap-2 border-t border-[#F0EDE6] pt-3 lg:border-0 lg:pt-0">
+                                <p className="hidden text-left text-sm font-semibold tabular-nums text-[#102D25] lg:block">{formatKES(order.totalKes)}</p>
+                                <p className="text-left text-[11px] text-[#242822]/60 lg:text-sm">{new Date(order.createdAt).toLocaleDateString("en-KE", { timeZone: "Africa/Nairobi", day: "numeric", month: "short", year: "numeric" })}</p>
+                                <div className="flex items-center justify-between gap-2 border-t border-[#F0EDE6] pt-3 lg:justify-end lg:border-0 lg:pt-0">
                                   <select
                                     aria-label={`Order status for ${order.orderNumber}`}
-                                    value={order.status}
+                                    value={displayStatus}
                                     onChange={(e) => void handleUpdateOrder(order.orderNumber, { status: e.target.value as OrderStatus })}
                                     className="min-h-9 min-w-0 flex-1 rounded-sm border border-[#EAE6DC] bg-white px-2 text-[10px] font-semibold text-[#102D25] lg:hidden"
                                   >
                                     {ORDER_STATUSES.map((st) => <option key={st} value={st}>{st}</option>)}
                                   </select>
-                                  <button type="button" onClick={() => setViewingOrder(order)} className="min-h-9 rounded-sm border border-[#C5A46D]/55 px-3 text-[10px] font-bold text-[#173F32] transition hover:border-[#173F32] hover:bg-[#F5F0E4]">View order</button>
                                   <select
                                     aria-label={`Order status for ${order.orderNumber}`}
-                                    value={order.status}
+                                    value={displayStatus}
                                     onChange={(e) => void handleUpdateOrder(order.orderNumber, { status: e.target.value as OrderStatus })}
                                     className="hidden min-h-9 max-w-[150px] rounded-sm border border-[#EAE6DC] bg-white px-2 text-[10px] font-semibold text-[#102D25] lg:block"
                                   >
