@@ -34,6 +34,11 @@ class AdminController extends Controller
         $completedOrders = Order::query()->where('status', 'Delivered')->count();
         $cancelledOrders = Order::query()->where('status', 'Cancelled')->count();
         $totalCustomers = User::query()->where('role', 'customer')->count();
+        $totalUnitsSold = (int) DB::table('order_items as oi')
+            ->join('orders as o', 'o.id', '=', 'oi.order_id')
+            ->where('o.payment_status', 'paid')
+            ->where('o.status', '!=', 'Cancelled')
+            ->sum('oi.quantity');
 
         $recentEmails = EmailLog::query()->orderByDesc('id')->limit(25)->get();
         $contactInquiries = ContactInquiry::query()->orderByDesc('id')->limit(50)->get();
@@ -55,20 +60,105 @@ class AdminController extends Controller
             ];
         })->values();
 
-        $topProducts = ProductVariation::query()
-            ->with('product')
-            ->orderBy('sort_order')
+        $chartNow = now();
+        $chartRanges = [
+            '12m' => ['unit' => 'month', 'count' => 12, 'keyFormat' => 'Y-m', 'labelFormat' => 'M'],
+            '30d' => ['unit' => 'day', 'count' => 30, 'keyFormat' => 'Y-m-d', 'labelFormat' => 'M j'],
+            '7d' => ['unit' => 'day', 'count' => 7, 'keyFormat' => 'Y-m-d', 'labelFormat' => 'D'],
+            '24h' => ['unit' => 'hour', 'count' => 24, 'keyFormat' => 'Y-m-d H', 'labelFormat' => 'g A'],
+        ];
+        $salesSeries = [];
+        foreach ($chartRanges as $rangeKey => $range) {
+            $start = match ($range['unit']) {
+                'month' => $chartNow->copy()->startOfMonth()->subMonths($range['count'] - 1),
+                'hour' => $chartNow->copy()->startOfHour()->subHours($range['count'] - 1),
+                default => $chartNow->copy()->startOfDay()->subDays($range['count'] - 1),
+            };
+            $points = [];
+            for ($i = 0; $i < $range['count']; $i++) {
+                $point = match ($range['unit']) {
+                    'month' => $start->copy()->addMonths($i),
+                    'hour' => $start->copy()->addHours($i),
+                    default => $start->copy()->addDays($i),
+                };
+                $points[$point->format($range['keyFormat'])] = [
+                    'label' => $point->format($range['labelFormat']),
+                    'sales' => 0,
+                    'revenueKes' => 0,
+                ];
+            }
+            $salesSeries[$rangeKey] = $points;
+        }
+
+        $chartStart = $chartNow->copy()->startOfMonth()->subMonths(11);
+        $salesOrders = Order::query()
+            ->where('created_at', '>=', $chartStart)
+            ->where('status', '!=', 'Cancelled')
+            ->with(['items:id,order_id,quantity'])
+            ->get(['id', 'created_at', 'payment_status', 'total_kes']);
+
+        foreach ($salesOrders as $salesOrder) {
+            $createdAt = $salesOrder->created_at;
+            $isPaid = $salesOrder->payment_status === 'paid';
+            $unitsSold = $isPaid ? (int) $salesOrder->items->sum('quantity') : 0;
+            foreach ($chartRanges as $rangeKey => $range) {
+                $key = $createdAt->format($range['keyFormat']);
+                if (! isset($salesSeries[$rangeKey][$key])) {
+                    continue;
+                }
+                $salesSeries[$rangeKey][$key]['sales'] += $unitsSold;
+                if ($isPaid) {
+                    $salesSeries[$rangeKey][$key]['revenueKes'] += (int) $salesOrder->total_kes;
+                }
+            }
+        }
+        foreach ($salesSeries as $rangeKey => $points) {
+            $salesSeries[$rangeKey] = array_values($points);
+        }
+
+        $topProducts = DB::table('order_items as oi')
+            ->join('orders as o', 'o.id', '=', 'oi.order_id')
+            ->where('o.payment_status', 'paid')
+            ->where('o.status', '!=', 'Cancelled')
+            ->select(
+                'oi.variation_id as id',
+                'oi.product_name as productName',
+                'oi.weight_label as weightLabel',
+                'oi.sku',
+                'oi.image_url as imageUrl',
+                DB::raw('SUM(oi.quantity) as totalSold'),
+                DB::raw('SUM(oi.line_total_kes) as totalRevenueKes')
+            )
+            ->groupBy('oi.variation_id', 'oi.product_name', 'oi.weight_label', 'oi.sku', 'oi.image_url')
+            ->orderByDesc('totalSold')
             ->limit(5)
             ->get()
-            ->map(fn (ProductVariation $v) => [
-                'id' => $v->id,
-                'productName' => $v->product?->name ?? '',
-                'weightLabel' => $v->weight_label,
-                'sku' => $v->sku,
-                'imageUrl' => $v->image_url,
-                'totalSold' => 0,
-                'totalRevenueKes' => 0,
+            ->map(fn ($item) => [
+                'id' => (int) $item->id,
+                'productName' => $item->productName,
+                'weightLabel' => $item->weightLabel,
+                'sku' => $item->sku,
+                'imageUrl' => $item->imageUrl,
+                'totalSold' => (int) $item->totalSold,
+                'totalRevenueKes' => (int) $item->totalRevenueKes,
             ]);
+
+        if ($topProducts->isEmpty()) {
+            $topProducts = ProductVariation::query()
+                ->with('product')
+                ->orderBy('sort_order')
+                ->limit(5)
+                ->get()
+                ->map(fn (ProductVariation $v) => [
+                    'id' => $v->id,
+                    'productName' => $v->product?->name ?? '',
+                    'weightLabel' => $v->weight_label,
+                    'sku' => $v->sku,
+                    'imageUrl' => $v->image_url,
+                    'totalSold' => 0,
+                    'totalRevenueKes' => 0,
+                ]);
+        }
 
         $countyBreakdown = Order::query()
             ->selectRaw('county, COUNT(*) as orderCount, COALESCE(SUM(total_kes), 0) as totalKes')
@@ -86,10 +176,12 @@ class AdminController extends Controller
                 'completedOrders' => $completedOrders,
                 'cancelledOrders' => $cancelledOrders,
                 'totalCustomers' => $totalCustomers,
+                'totalUnitsSold' => $totalUnitsSold,
             ],
             'recentEmails' => $recentEmails,
             'contactInquiries' => $contactInquiries,
             'monthlySeries' => $monthlySeries,
+            'salesSeries' => $salesSeries,
             'topProducts' => $topProducts,
             'countyBreakdown' => $countyBreakdown,
         ]);

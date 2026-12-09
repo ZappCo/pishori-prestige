@@ -27,6 +27,13 @@ export async function GET(req: Request) {
     const customersRow = db
       .prepare("SELECT COUNT(*) as c FROM users WHERE role = 'customer'")
       .get() as { c: number };
+    const unitsSoldRow = db
+      .prepare(
+        `SELECT COALESCE(SUM(oi.quantity), 0) as total
+         FROM order_items oi JOIN orders o ON o.id = oi.order_id
+         WHERE o.payment_status = 'paid' AND o.status != 'Cancelled'`
+      )
+      .get() as { total: number };
 
     const recentEmails = db
       .prepare("SELECT * FROM email_logs ORDER BY id DESC LIMIT 25")
@@ -61,6 +68,82 @@ export async function GET(req: Request) {
       };
     });
 
+    const now = new Date();
+    const startOfCurrentMonth = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+    const chartRanges = {
+      "12m": Array.from({ length: 12 }, (_, index) => {
+        const point = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 11 + index, 1));
+        return {
+          key: point.toISOString().slice(0, 7),
+          from: `${point.toISOString().slice(0, 7)}-01 00:00:00`,
+          label: new Intl.DateTimeFormat("en-KE", { month: "short", timeZone: "UTC" }).format(point),
+          format: "%Y-%m",
+        };
+      }),
+      "30d": Array.from({ length: 30 }, (_, index) => {
+        const point = new Date(startOfCurrentMonth + (now.getUTCDate() - 1 - 29 + index) * 86_400_000);
+        return {
+          key: point.toISOString().slice(0, 10),
+          from: `${point.toISOString().slice(0, 10)} 00:00:00`,
+          label: new Intl.DateTimeFormat("en-KE", { day: "numeric", month: "short", timeZone: "UTC" }).format(point),
+          format: "%Y-%m-%d",
+        };
+      }),
+      "7d": Array.from({ length: 7 }, (_, index) => {
+        const point = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 6 + index));
+        return {
+          key: point.toISOString().slice(0, 10),
+          from: `${point.toISOString().slice(0, 10)} 00:00:00`,
+          label: new Intl.DateTimeFormat("en-KE", { weekday: "short", timeZone: "UTC" }).format(point),
+          format: "%Y-%m-%d",
+        };
+      }),
+      "24h": Array.from({ length: 24 }, (_, index) => {
+        const point = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), now.getUTCHours() - 23 + index));
+        return {
+          key: point.toISOString().slice(0, 13).replace("T", " "),
+          from: `${point.toISOString().slice(0, 13).replace("T", " ")}:00:00`,
+          label: new Intl.DateTimeFormat("en-KE", { hour: "numeric", timeZone: "UTC" }).format(point),
+          format: "%Y-%m-%d %H",
+        };
+      }),
+    };
+
+    const salesSeries = Object.fromEntries(
+      Object.entries(chartRanges).map(([range, buckets]) => {
+        const from = buckets[0]?.from ?? "1970-01-01 00:00:00";
+        const format = buckets[0]?.format ?? "%Y-%m-%d";
+        const salesRows = db
+          .prepare(
+            `SELECT strftime('${format}', o.created_at) as period,
+                    COALESCE(SUM(CASE WHEN o.payment_status = 'paid' THEN oi.quantity ELSE 0 END), 0) as sales
+             FROM orders o
+             LEFT JOIN order_items oi ON oi.order_id = o.id
+             WHERE o.created_at >= ? AND o.status != 'Cancelled'
+             GROUP BY period`
+          )
+          .all(from) as unknown as { period: string; sales: number }[];
+        const revenueRows = db
+          .prepare(
+            `SELECT strftime('${format}', created_at) as period,
+                    COALESCE(SUM(total_kes), 0) as revenueKes
+             FROM orders
+             WHERE created_at >= ? AND status != 'Cancelled' AND payment_status = 'paid'
+             GROUP BY period`
+          )
+          .all(from) as unknown as { period: string; revenueKes: number }[];
+        const salesByPeriod = new Map(salesRows.map((row) => [row.period, row.sales]));
+        const revenueByPeriod = new Map(revenueRows.map((row) => [row.period, row.revenueKes]));
+        return [range, buckets.map((bucket) => {
+          return {
+            label: bucket.label,
+            sales: Number(salesByPeriod.get(bucket.key) ?? 0),
+            revenueKes: Number(revenueByPeriod.get(bucket.key) ?? 0),
+          };
+        })];
+      })
+    );
+
     // Top selling variations from actual orders, falling back to active catalog items when 0 orders
     const topFromOrders = db
       .prepare(
@@ -70,7 +153,7 @@ export async function GET(req: Request) {
          FROM order_items oi
          JOIN orders o ON o.id = oi.order_id
          LEFT JOIN product_variations v ON v.id = oi.variation_id
-         WHERE o.status != 'Cancelled'
+         WHERE o.payment_status = 'paid' AND o.status != 'Cancelled'
          GROUP BY oi.variation_id, oi.product_name, oi.weight_label, oi.sku, oi.image_url
          ORDER BY totalSold DESC
          LIMIT 5`
@@ -107,10 +190,12 @@ export async function GET(req: Request) {
         completedOrders: completedOrdersRow.c,
         cancelledOrders: cancelledOrdersRow.c,
         totalCustomers: customersRow.c,
+        totalUnitsSold: unitsSoldRow.total,
       },
       recentEmails,
       contactInquiries,
       monthlySeries,
+      salesSeries,
       topProducts: topFromOrders.length > 0 ? topFromOrders : catalogFallback,
       countyBreakdown,
     });

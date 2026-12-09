@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowUpRight,
   BarChart3,
@@ -44,6 +45,7 @@ type AdminTab =
   | "overview"
   | "products"
   | "orders"
+  | "reports"
   | "customers"
   | "notifications"
   | "settings";
@@ -56,6 +58,7 @@ interface OverviewData {
     completedOrders: number;
     cancelledOrders?: number;
     totalCustomers: number;
+    totalUnitsSold: number;
   };
   recentEmails: {
     id: number;
@@ -77,6 +80,11 @@ interface OverviewData {
     paidKes: number;
     pendingKes: number;
   }[];
+  salesSeries?: Record<"12m" | "30d" | "7d" | "24h", {
+    label: string;
+    sales: number;
+    revenueKes: number;
+  }[]>;
   topProducts?: {
     id: number;
     productName: string;
@@ -108,6 +116,7 @@ const SIDEBAR_ITEMS: { id: AdminTab; label: string; icon: React.ComponentType<{ 
   { id: "overview", label: "Dashboard", icon: BarChart3 },
   { id: "products", label: "Products", icon: Package },
   { id: "orders", label: "Orders", icon: ShoppingCart },
+  { id: "reports", label: "Reports", icon: BarChart3 },
   { id: "customers", label: "Customers", icon: Users },
   { id: "notifications", label: "Inquiries & Logs", icon: Mail },
   { id: "settings", label: "Settings", icon: SettingsIcon },
@@ -125,6 +134,7 @@ export function AdminClient() {
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [viewingOrder, setViewingOrder] = useState<Order | null>(null);
   const [customers, setCustomers] = useState<AdminCustomerRow[]>([]);
   const [settings, setSettings] = useState<StoreSettings | null>(null);
 
@@ -132,6 +142,13 @@ export function AdminClient() {
   const [globalSearch, setGlobalSearch] = useState("");
   const [timeframe, setTimeframe] = useState<"12m" | "30d" | "7d" | "24h">("12m");
   const [orderStatusFilter, setOrderStatusFilter] = useState("ALL");
+  const [orderPriceFilter, setOrderPriceFilter] = useState("ALL");
+  const [orderSort, setOrderSort] = useState<"newest" | "oldest" | "highest" | "lowest">("newest");
+  const [reportPeriod, setReportPeriod] = useState<"all" | "today" | "7d" | "30d" | "90d" | "custom">("30d");
+  const [reportDateFrom, setReportDateFrom] = useState("");
+  const [reportDateTo, setReportDateTo] = useState("");
+  const [reportStatus, setReportStatus] = useState("ALL");
+  const [reportPayment, setReportPayment] = useState("ALL");
 
   // New Product form
   const [showNewProduct, setShowNewProduct] = useState(false);
@@ -167,6 +184,9 @@ export function AdminClient() {
   const [newVarPrice, setNewVarPrice] = useState("400");
 
   const [selectedCustomerEmail, setSelectedCustomerEmail] = useState<string | null>(null);
+  const [customerOrderNumberFilter, setCustomerOrderNumberFilter] = useState("");
+  const [customerOrderDateFrom, setCustomerOrderDateFrom] = useState("");
+  const [customerOrderDateTo, setCustomerOrderDateTo] = useState("");
 
   const fetchAdminData = useCallback(async () => {
     if (!adminUser || adminUser.role !== "admin") return;
@@ -204,15 +224,24 @@ export function AdminClient() {
     const q = globalSearch.trim().toLowerCase();
     return orders.filter((o) => {
       const matchStatus = orderStatusFilter === "ALL" || o.status === orderStatusFilter;
+      const matchPrice = orderPriceFilter === "ALL"
+        || (orderPriceFilter === "under500" && o.totalKes < 500)
+        || (orderPriceFilter === "500to1500" && o.totalKes >= 500 && o.totalKes <= 1500)
+        || (orderPriceFilter === "over1500" && o.totalKes > 1500);
       const matchQ =
         !q ||
         o.orderNumber.toLowerCase().includes(q) ||
         o.customerName.toLowerCase().includes(q) ||
         o.customerEmail.toLowerCase().includes(q) ||
         o.county.toLowerCase().includes(q);
-      return matchStatus && matchQ;
+      return matchStatus && matchPrice && matchQ;
+    }).sort((a, b) => {
+      if (orderSort === "oldest") return a.createdAt.localeCompare(b.createdAt);
+      if (orderSort === "highest") return b.totalKes - a.totalKes;
+      if (orderSort === "lowest") return a.totalKes - b.totalKes;
+      return b.createdAt.localeCompare(a.createdAt);
     });
-  }, [orders, orderStatusFilter, globalSearch]);
+  }, [orders, orderStatusFilter, orderPriceFilter, orderSort, globalSearch]);
 
   const filteredProducts = useMemo(() => {
     const q = globalSearch.trim().toLowerCase();
@@ -223,6 +252,67 @@ export function AdminClient() {
         p.variations.some((v) => v.sku.toLowerCase().includes(q) || v.weightLabel.toLowerCase().includes(q))
     );
   }, [products, globalSearch]);
+
+  const filteredCustomers = useMemo(() => {
+    const q = globalSearch.trim().toLowerCase();
+    if (!q) return customers;
+    return customers.filter((customer) =>
+      [customer.name, customer.email, customer.phone ?? "", customer.role]
+        .some((value) => value.toLowerCase().includes(q))
+    );
+  }, [customers, globalSearch]);
+
+  const filteredReportOrders = useMemo(() => {
+    const q = globalSearch.trim().toLowerCase();
+    const nairobiDate = (value: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Nairobi" }).format(new Date(value));
+    const today = nairobiDate(new Date().toISOString());
+    const cutoff = new Date(`${today}T00:00:00+03:00`);
+    if (reportPeriod === "7d") cutoff.setDate(cutoff.getDate() - 6);
+    else if (reportPeriod === "30d") cutoff.setDate(cutoff.getDate() - 29);
+    else if (reportPeriod === "90d") cutoff.setDate(cutoff.getDate() - 89);
+    const cutoffDate = nairobiDate(cutoff.toISOString());
+
+    return orders.filter((order) => {
+      if (reportStatus !== "ALL" && order.status !== reportStatus) return false;
+      if (reportPayment !== "ALL" && order.paymentStatus !== reportPayment) return false;
+      const date = nairobiDate(order.createdAt);
+      if (reportPeriod === "custom") {
+        if (reportDateFrom && date < reportDateFrom) return false;
+        if (reportDateTo && date > reportDateTo) return false;
+      } else if (reportPeriod !== "all" && date < cutoffDate) return false;
+      if (q && ![
+        order.orderNumber,
+        order.customerName,
+        order.customerEmail,
+        ...order.items.map((item) => item.productName),
+      ].some((value) => value.toLowerCase().includes(q))) return false;
+      return true;
+    }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }, [orders, globalSearch, reportPeriod, reportDateFrom, reportDateTo, reportStatus, reportPayment]);
+
+  const reportSummary = useMemo(() => {
+    const activeOrders = filteredReportOrders.filter((order) => order.status !== "Cancelled");
+    const paidOrders = activeOrders.filter((order) => order.paymentStatus === "paid");
+    const grouped = new Map<string, { productName: string; weightLabel: string; units: number; revenue: number; orders: Set<number> }>();
+    for (const order of paidOrders) {
+      for (const item of order.items) {
+        const key = `${item.productName}::${item.weightLabel}`;
+        const row = grouped.get(key) ?? { productName: item.productName, weightLabel: item.weightLabel, units: 0, revenue: 0, orders: new Set<number>() };
+        row.units += item.quantity;
+        row.revenue += item.lineTotalKes;
+        row.orders.add(order.id);
+        grouped.set(key, row);
+      }
+    }
+    return {
+      orderCount: filteredReportOrders.length,
+      paidCount: paidOrders.length,
+      paidRevenue: paidOrders.reduce((sum, order) => sum + order.totalKes, 0),
+      pendingValue: activeOrders.filter((order) => order.paymentStatus !== "paid").reduce((sum, order) => sum + order.totalKes, 0),
+      unitsSold: paidOrders.reduce((sum, order) => sum + order.items.reduce((units, item) => units + item.quantity, 0), 0),
+      products: [...grouped.values()].sort((a, b) => b.revenue - a.revenue),
+    };
+  }, [filteredReportOrders]);
 
   // Strict RBAC gate in UI (server enforces RBAC on every /api/admin/* route)
   if (!adminUser || adminUser.role !== "admin") {
@@ -457,6 +547,8 @@ export function AdminClient() {
       ? "Products & Variations"
       : tab === "orders"
       ? "Order Management"
+      : tab === "reports"
+      ? "Reports & Insights"
       : tab === "customers"
       ? "Customers"
       : tab === "notifications"
@@ -470,6 +562,25 @@ export function AdminClient() {
   });
 
   const alertCount = overview?.metrics.pendingOrders ?? 0;
+  const selectedHistoryCustomer = customers.find((customer) => customer.email === selectedCustomerEmail);
+  const activeSalesSeries = overview?.salesSeries?.[timeframe] ?? [];
+  const periodRevenueKes = activeSalesSeries.reduce((sum, point) => sum + point.revenueKes, 0);
+  const periodSales = activeSalesSeries.reduce((sum, point) => sum + point.sales, 0);
+  const customerHistoryOrders = selectedCustomerEmail
+    ? orders
+        .filter((order) => order.customerEmail === selectedCustomerEmail)
+        .filter((order) => {
+          const search = customerOrderNumberFilter.trim().toLowerCase();
+          if (search && !order.orderNumber.toLowerCase().includes(search)) return false;
+          const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Nairobi" }).format(
+            new Date(order.createdAt)
+          );
+          if (customerOrderDateFrom && date < customerOrderDateFrom) return false;
+          if (customerOrderDateTo && date > customerOrderDateTo) return false;
+          return true;
+        })
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    : [];
 
   return (
     <div className="min-h-screen flex bg-[#F7F6F2] text-[#242822]">
@@ -665,8 +776,18 @@ export function AdminClient() {
               <Search className="w-4 h-4 text-[#242822]/45 absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
               <input
                 type="search"
-                aria-label="Search orders, products, SKUs"
-                placeholder="Search orders, SKUs, customers..."
+                aria-label="Search the current admin section"
+                placeholder={
+                  tab === "customers"
+                    ? "Search customers, email, phone..."
+                    : tab === "products"
+                    ? "Search products and SKUs..."
+                    : tab === "orders"
+                    ? "Search orders and customers..."
+                    : tab === "reports"
+                    ? "Search report orders, customers, products..."
+                    : "Search orders, products, customers..."
+                }
                 value={globalSearch}
                 onChange={(e) => setGlobalSearch(e.target.value)}
                 className="w-full h-10 rounded-sm border border-[#EAE6DC] bg-[#F7F6F2] pl-10 pr-4 text-xs text-[#242822] placeholder:text-[#242822]/45"
@@ -718,17 +839,84 @@ export function AdminClient() {
             <>
               {/* OVERVIEW TAB — Bento layout matching reference dashboard */}
               {tab === "overview" && overview && (
-                <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+                <div className="space-y-6">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                    {[
+                      {
+                        title: "Total Revenue",
+                        value: formatKES(overview.metrics.totalRevenueKes),
+                        note: "From paid orders",
+                        icon: TrendingUp,
+                        tone: "text-[#173F32] bg-[#173F32]/10",
+                      },
+                      {
+                        title: "Total Orders",
+                        value: overview.metrics.totalOrders.toLocaleString(),
+                        note: `${overview.metrics.pendingOrders.toLocaleString()} awaiting fulfillment`,
+                        icon: ShoppingCart,
+                        tone: "text-[#8B6A32] bg-[#C5A46D]/20",
+                      },
+                      {
+                        title: "Total Customers",
+                        value: overview.metrics.totalCustomers.toLocaleString(),
+                        note: "Registered customers",
+                        icon: Users,
+                        tone: "text-[#102D25] bg-[#102D25]/10",
+                      },
+                      {
+                        title: "Units Sold",
+                        value: overview.metrics.totalUnitsSold.toLocaleString(),
+                        note: "Across paid orders",
+                        icon: Package,
+                        tone: "text-[#9E2A2B] bg-[#9E2A2B]/10",
+                      },
+                    ].map((metric, index) => {
+                      const Icon = metric.icon;
+                      return (
+                        <motion.article
+                          key={metric.title}
+                          initial={{ opacity: 0, y: 14 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.3, delay: index * 0.06, ease: "easeOut" }}
+                          whileHover={{ y: -3, boxShadow: "0 14px 28px rgba(16,45,37,0.08)" }}
+                          className="rounded-sm border border-[#EAE6DC] bg-white p-5"
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <p className="text-xs font-semibold text-[#242822]/60">{metric.title}</p>
+                              <p className="mt-2 font-sans text-2xl font-bold text-[#102D25] tabular-nums">{metric.value}</p>
+                            </div>
+                            <span className={`inline-flex h-10 w-10 items-center justify-center rounded-sm ${metric.tone}`}>
+                              <Icon className="h-5 w-5" />
+                            </span>
+                          </div>
+                          <p className="mt-3 text-[11px] text-[#242822]/50">{metric.note}</p>
+                        </motion.article>
+                      );
+                    })}
+                  </div>
+
+                  <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
                   {/* LEFT 8 COLUMNS: Sales Overview Bar Chart + Top Selling Products Table */}
                   <div className="xl:col-span-8 space-y-6">
                     {/* Sales Overview Card */}
-                    <section className="rounded-sm bg-white border border-[#EAE6DC] p-6">
+                    <motion.section
+                      initial={{ opacity: 0, y: 12 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.35, ease: "easeOut" }}
+                      className="rounded-sm bg-white border border-[#EAE6DC] p-6"
+                    >
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                         <div>
-                          <p className="text-sm font-semibold text-[#242822]/75">Sales Overview</p>
-                          <p className="mt-1 font-sans text-3xl font-bold text-[#102D25] tabular-nums">
-                            {formatKES(overview.metrics.totalRevenueKes)}
-                          </p>
+                          <p className="text-sm font-semibold text-[#242822]/75">Sales &amp; Revenue</p>
+                          <div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                            <p className="font-sans text-3xl font-bold text-[#102D25] tabular-nums">
+                              {formatKES(periodRevenueKes)}
+                            </p>
+                            <p className="text-sm font-semibold text-[#173F32] tabular-nums">
+                              {periodSales.toLocaleString()} units sold
+                            </p>
+                          </div>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
@@ -741,10 +929,11 @@ export function AdminClient() {
                                 { id: "24h", label: "24 hours" },
                               ] as const
                             ).map((tf) => (
-                              <button
+                              <motion.button
                                 key={tf.id}
                                 type="button"
                                 onClick={() => setTimeframe(tf.id)}
+                                whileTap={{ scale: 0.96 }}
                                 className={`px-2.5 py-1.5 rounded-md font-medium transition-colors cursor-pointer ${
                                   timeframe === tf.id
                                     ? "bg-[#173F32] text-[#FAF8F1]"
@@ -752,18 +941,22 @@ export function AdminClient() {
                                 }`}
                               >
                                 {tf.label}
-                              </button>
+                              </motion.button>
                             ))}
                           </div>
                         </div>
                       </div>
 
-                      {/* Dual-Series Rounded Bar Chart */}
-                      <SalesOverviewChart series={overview.monthlySeries ?? []} />
-                    </section>
+                      <SalesOverviewChart series={activeSalesSeries} />
+                    </motion.section>
 
                     {/* Top Selling Products / Pack Variations Card */}
-                    <section className="rounded-sm bg-white border border-[#EAE6DC] p-6">
+                    <motion.section
+                      initial={{ opacity: 0, y: 14 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.36, delay: 0.12 }}
+                      className="rounded-sm bg-white border border-[#EAE6DC] p-6"
+                    >
                       <div className="flex items-center justify-between gap-4 mb-4">
                         <h2 className="text-base font-bold text-[#102D25]">
                           Top Selling Products &amp; Packs
@@ -822,54 +1015,11 @@ export function AdminClient() {
                           </tbody>
                         </table>
                       </div>
-                    </section>
+                    </motion.section>
                   </div>
 
-                  {/* RIGHT 4 COLUMNS: 2x2 KPI Bento Card + Regional Donut Breakdown */}
+                  {/* RIGHT 4 COLUMNS: Regional and order breakdowns */}
                   <div className="xl:col-span-4 space-y-6">
-                    {/* 2x2 KPI Quadrant Card */}
-                    <section className="rounded-sm bg-white border border-[#EAE6DC] grid grid-cols-2 overflow-hidden">
-                      <div className="p-5 border-r border-b border-[#F2EFE8] space-y-2.5">
-                        <span className="w-10 h-10 rounded-sm bg-[#173F32]/10 text-[#173F32] inline-flex items-center justify-center">
-                          <TrendingUp className="w-5 h-5" />
-                        </span>
-                        <p className="text-xs font-medium text-[#242822]/65">Verified Revenue</p>
-                        <p className="text-xl font-bold text-[#102D25] tabular-nums">
-                          {formatKES(overview.metrics.totalRevenueKes)}
-                        </p>
-                      </div>
-
-                      <div className="p-5 border-b border-[#F2EFE8] space-y-2.5">
-                        <span className="w-10 h-10 rounded-sm bg-[#C5A46D]/20 text-[#8B6A32] inline-flex items-center justify-center">
-                          <ShoppingBag className="w-5 h-5" />
-                        </span>
-                        <p className="text-xs font-medium text-[#242822]/65">Total Orders</p>
-                        <p className="text-xl font-bold text-[#102D25] tabular-nums">
-                          {overview.metrics.totalOrders}
-                        </p>
-                      </div>
-
-                      <div className="p-5 border-r border-[#F2EFE8] space-y-2.5">
-                        <span className="w-10 h-10 rounded-sm bg-[#EDE6D8] text-[#173F32] inline-flex items-center justify-center">
-                          <ShoppingCart className="w-5 h-5" />
-                        </span>
-                        <p className="text-xs font-medium text-[#242822]/65">Pending Orders</p>
-                        <p className="text-xl font-bold text-[#102D25] tabular-nums">
-                          {overview.metrics.pendingOrders}
-                        </p>
-                      </div>
-
-                      <div className="p-5 space-y-2.5">
-                        <span className="w-10 h-10 rounded-sm bg-[#102D25]/10 text-[#102D25] inline-flex items-center justify-center">
-                          <Users className="w-5 h-5" />
-                        </span>
-                        <p className="text-xs font-medium text-[#242822]/65">Customers</p>
-                        <p className="text-xl font-bold text-[#102D25] tabular-nums">
-                          {overview.metrics.totalCustomers}
-                        </p>
-                      </div>
-                    </section>
-
                     {/* Orders Breakdown Donuts Card */}
                     <section className="rounded-sm bg-white border border-[#EAE6DC] p-6 space-y-6">
                       <h2 className="text-base font-bold text-[#102D25]">
@@ -916,6 +1066,7 @@ export function AdminClient() {
                       </div>
                     </section>
                   </div>
+                </div>
                 </div>
               )}
 
@@ -1325,112 +1476,262 @@ export function AdminClient() {
                 </div>
               )}
 
+              {/* REPORTS TAB */}
+              {tab === "reports" && (
+                <div className="space-y-5">
+                  <section className="overflow-hidden rounded-sm border border-[#EAE6DC] bg-white">
+                    <div className="flex flex-col gap-4 bg-[#173F32] px-5 py-6 text-[#FAF8F1] sm:flex-row sm:items-end sm:justify-between sm:px-7">
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#D8C18F]">Pishori Prestige · Analytics</p>
+                        <h2 className="mt-1 font-serif text-2xl font-semibold">Reports</h2>
+                        <p className="mt-1 max-w-xl text-xs text-white/65">Review sales performance, outstanding order value and product movement.</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const cell = (value: string | number) => `"${String(value).replaceAll('"', '""')}"`;
+                          const rows = [
+                            ["Order number", "Customer", "Email", "Order status", "Payment status", "Total KES", "Date", "Products"],
+                            ...filteredReportOrders.map((order) => [
+                              order.orderNumber,
+                              order.customerName,
+                              order.customerEmail,
+                              order.status,
+                              order.paymentStatus,
+                              order.totalKes,
+                              new Date(order.createdAt).toISOString(),
+                              order.items.map((item) => `${item.productName} (${item.weightLabel}) x ${item.quantity}`).join("; "),
+                            ]),
+                          ];
+                          const csv = rows.map((row) => row.map(cell).join(",")).join("\r\n");
+                          const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+                          const link = document.createElement("a");
+                          link.href = url;
+                          link.download = `pishori-orders-report-${new Date().toISOString().slice(0, 10)}.csv`;
+                          link.click();
+                          URL.revokeObjectURL(url);
+                        }}
+                        className="min-h-10 rounded-sm border border-white/25 px-4 text-xs font-semibold text-white transition hover:bg-white/10"
+                      >
+                        Export filtered CSV
+                      </button>
+                    </div>
+
+                    <div className="grid gap-3 border-b border-[#EAE6DC] bg-[#FCFBF8] p-4 sm:grid-cols-2 xl:grid-cols-4 sm:p-5">
+                      <label className="space-y-1.5 text-[10px] font-bold uppercase tracking-wider text-[#242822]/55">
+                        Reporting period
+                        <select value={reportPeriod} onChange={(event) => setReportPeriod(event.target.value as typeof reportPeriod)} className="min-h-10 w-full rounded-sm border border-[#EAE6DC] bg-white px-3 text-xs font-medium normal-case tracking-normal text-[#242822] outline-none focus:border-[#C5A46D]">
+                          <option value="all">All time</option><option value="today">Today</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="90d">Last 90 days</option><option value="custom">Custom dates</option>
+                        </select>
+                      </label>
+                      <label className="space-y-1.5 text-[10px] font-bold uppercase tracking-wider text-[#242822]/55">
+                        Order status
+                        <select value={reportStatus} onChange={(event) => setReportStatus(event.target.value)} className="min-h-10 w-full rounded-sm border border-[#EAE6DC] bg-white px-3 text-xs font-medium normal-case tracking-normal text-[#242822] outline-none focus:border-[#C5A46D]">
+                          <option value="ALL">Any status</option>{ORDER_STATUSES.map((status) => <option key={status} value={status}>{status}</option>)}
+                        </select>
+                      </label>
+                      <label className="space-y-1.5 text-[10px] font-bold uppercase tracking-wider text-[#242822]/55">
+                        Payment
+                        <select value={reportPayment} onChange={(event) => setReportPayment(event.target.value)} className="min-h-10 w-full rounded-sm border border-[#EAE6DC] bg-white px-3 text-xs font-medium normal-case tracking-normal text-[#242822] outline-none focus:border-[#C5A46D]">
+                          <option value="ALL">Any payment</option><option value="paid">Paid</option><option value="pending">Pending</option><option value="unpaid">Unpaid</option><option value="failed">Failed</option>
+                        </select>
+                      </label>
+                      <div className="flex items-end text-[11px] text-[#242822]/55">
+                        <span className="pb-2">Showing <strong className="text-[#173F32]">{filteredReportOrders.length}</strong> matching orders</span>
+                      </div>
+                      {reportPeriod === "custom" && (
+                        <>
+                          <label className="space-y-1.5 text-[10px] font-bold uppercase tracking-wider text-[#242822]/55">From date<input type="date" value={reportDateFrom} onChange={(event) => setReportDateFrom(event.target.value)} className="min-h-10 w-full rounded-sm border border-[#EAE6DC] bg-white px-3 text-xs font-medium text-[#242822]" /></label>
+                          <label className="space-y-1.5 text-[10px] font-bold uppercase tracking-wider text-[#242822]/55">To date<input type="date" value={reportDateTo} onChange={(event) => setReportDateTo(event.target.value)} className="min-h-10 w-full rounded-sm border border-[#EAE6DC] bg-white px-3 text-xs font-medium text-[#242822]" /></label>
+                        </>
+                      )}
+                    </div>
+
+                    <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4 sm:p-5">
+                      {[
+                        { label: "Paid revenue", value: formatKES(reportSummary.paidRevenue), note: `${reportSummary.paidCount} paid orders`, tone: "text-[#173F32]" },
+                        { label: "Units sold", value: reportSummary.unitsSold.toLocaleString(), note: "From paid orders", tone: "text-[#8B6A32]" },
+                        { label: "Outstanding value", value: formatKES(reportSummary.pendingValue), note: "Unpaid and pending", tone: "text-[#9E2A2B]" },
+                        { label: "Orders in report", value: reportSummary.orderCount.toLocaleString(), note: "Matches current filters", tone: "text-[#102D25]" },
+                      ].map((metric, index) => (
+                        <motion.article key={metric.label} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * 0.04 }} className="rounded-sm border border-[#EAE6DC] bg-white p-4">
+                          <p className="text-[10px] font-bold uppercase tracking-[0.13em] text-[#242822]/50">{metric.label}</p>
+                          <p className={`mt-2 text-xl font-bold tabular-nums ${metric.tone}`}>{metric.value}</p>
+                          <p className="mt-1 text-[10px] text-[#242822]/50">{metric.note}</p>
+                        </motion.article>
+                      ))}
+                    </div>
+                  </section>
+
+                  <section className="overflow-hidden rounded-sm border border-[#EAE6DC] bg-white">
+                    <div className="border-b border-[#EAE6DC] px-5 py-4">
+                      <p className="font-serif text-lg font-semibold text-[#102D25]">Sales by product</p>
+                      <p className="mt-0.5 text-[11px] text-[#242822]/55">Paid units and line revenue for the selected filters.</p>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[580px] text-left text-xs">
+                        <thead className="bg-[#FAF8F1] text-[9px] font-bold uppercase tracking-[0.13em] text-[#242822]/55"><tr><th className="px-5 py-3">Product / pack</th><th className="px-5 py-3">Units sold</th><th className="px-5 py-3">Orders</th><th className="px-5 py-3 text-right">Revenue</th></tr></thead>
+                        <tbody className="divide-y divide-[#F0EDE6]">
+                          {reportSummary.products.length ? reportSummary.products.map((product) => (
+                            <tr key={`${product.productName}-${product.weightLabel}`} className="transition-colors hover:bg-[#FCFBF8]"><td className="px-5 py-3.5 font-semibold text-[#102D25]">{product.productName}<span className="ml-2 text-[10px] font-normal text-[#242822]/50">{product.weightLabel}</span></td><td className="px-5 py-3.5 tabular-nums">{product.units.toLocaleString()}</td><td className="px-5 py-3.5 tabular-nums">{product.orders.size}</td><td className="px-5 py-3.5 text-right font-semibold tabular-nums text-[#173F32]">{formatKES(product.revenue)}</td></tr>
+                          )) : <tr><td colSpan={4} className="px-5 py-10 text-center text-[#242822]/55">No paid product sales match these filters.</td></tr>}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+
+                  <section className="overflow-hidden rounded-sm border border-[#EAE6DC] bg-white">
+                    <div className="border-b border-[#EAE6DC] px-5 py-4"><p className="font-serif text-lg font-semibold text-[#102D25]">Filtered transactions</p><p className="mt-0.5 text-[11px] text-[#242822]/55">The same filtered set is included in the CSV export.</p></div>
+                    <div className="divide-y divide-[#F0EDE6]">
+                      {filteredReportOrders.slice(0, 8).map((order) => (
+                        <button key={order.id} type="button" onClick={() => setViewingOrder(order)} className="grid w-full grid-cols-1 gap-2 px-5 py-3 text-left transition-colors hover:bg-[#FCFBF8] sm:grid-cols-[1fr_1fr_auto_auto] sm:items-center">
+                          <span className="font-mono text-xs font-semibold text-[#173F32]">{order.orderNumber}<span className="ml-2 font-sans font-normal text-[#242822]/60">{order.customerName}</span></span>
+                          <span className="text-[10px] text-[#242822]/55">{new Date(order.createdAt).toLocaleDateString("en-KE", { day: "numeric", month: "short", year: "numeric" })}</span>
+                          <span className="text-[10px] text-[#242822]/65">{order.status} · {order.paymentStatus}</span>
+                          <span className="text-xs font-semibold tabular-nums text-[#102D25]">{formatKES(order.totalKes)}</span>
+                        </button>
+                      ))}
+                      {filteredReportOrders.length === 0 && <p className="px-5 py-10 text-center text-xs text-[#242822]/55">No transactions match these filters.</p>}
+                      {filteredReportOrders.length > 8 && <p className="border-t border-[#F0EDE6] px-5 py-3 text-center text-[10px] text-[#242822]/50">Showing 8 of {filteredReportOrders.length}; export CSV for the full report.</p>}
+                    </div>
+                  </section>
+                </div>
+              )}
+
               {/* ORDERS TAB */}
               {tab === "orders" && (
                 <div className="space-y-5">
-                  <div className="flex flex-col sm:flex-row gap-3 justify-between">
-                    <div className="relative flex-1 max-w-md">
-                      <Search className="w-4 h-4 text-[#242822]/50 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <div className="flex flex-col gap-4 rounded-sm border border-[#EAE6DC] bg-white p-5 sm:flex-row sm:items-end sm:justify-between">
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#8B6A32]">Store operations</p>
+                      <h2 className="mt-1 font-serif text-2xl font-semibold text-[#102D25]">Orders</h2>
+                      <p className="mt-1 text-xs text-[#242822]/55">Search, sort and manage customer purchases.</p>
+                    </div>
+                    <div className="relative w-full sm:max-w-sm">
+                      <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#242822]/45" />
                       <input
                         type="search"
-                        placeholder="Search order #, customer name, email..."
+                        placeholder="Search order, customer or email"
                         value={globalSearch}
                         onChange={(e) => setGlobalSearch(e.target.value)}
-                        className="w-full min-h-11 rounded-sm border border-[#EAE6DC] bg-white pl-10 pr-4 text-sm"
+                        className="min-h-11 w-full rounded-sm border border-[#EAE6DC] bg-[#FAF8F1] pl-10 pr-4 text-sm outline-none transition focus:border-[#C5A46D] focus:ring-2 focus:ring-[#C5A46D]/20"
                       />
                     </div>
+                  </div>
+
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex flex-wrap gap-2">
+                      <select
+                        aria-label="Filter orders by status"
+                        value={orderStatusFilter}
+                        onChange={(e) => setOrderStatusFilter(e.target.value)}
+                        className="min-h-10 rounded-sm border border-[#EAE6DC] bg-white px-3.5 text-xs font-semibold text-[#242822] outline-none focus:border-[#C5A46D]"
+                      >
+                        <option value="ALL">Any status</option>
+                        {ORDER_STATUSES.map((st) => <option key={st} value={st}>{st}</option>)}
+                      </select>
+                      <select
+                        aria-label="Filter orders by total"
+                        value={orderPriceFilter}
+                        onChange={(e) => setOrderPriceFilter(e.target.value)}
+                        className="min-h-10 rounded-sm border border-[#EAE6DC] bg-white px-3.5 text-xs font-semibold text-[#242822] outline-none focus:border-[#C5A46D]"
+                      >
+                        <option value="ALL">Any total</option>
+                        <option value="under500">Under KES 500</option>
+                        <option value="500to1500">KES 500–1,500</option>
+                        <option value="over1500">Over KES 1,500</option>
+                      </select>
+                    </div>
                     <select
-                      aria-label="Filter orders by status"
-                      value={orderStatusFilter}
-                      onChange={(e) => setOrderStatusFilter(e.target.value)}
-                      className="rounded-sm border border-[#EAE6DC] bg-white px-4 py-2.5 text-xs font-bold uppercase tracking-wider"
+                      aria-label="Sort orders"
+                      value={orderSort}
+                      onChange={(e) => setOrderSort(e.target.value as typeof orderSort)}
+                      className="min-h-10 rounded-sm border border-[#EAE6DC] bg-white px-3.5 text-xs font-semibold text-[#242822] outline-none focus:border-[#C5A46D]"
                     >
-                      <option value="ALL">All Statuses</option>
-                      {ORDER_STATUSES.map((st) => (
-                        <option key={st} value={st}>
-                          {st}
-                        </option>
-                      ))}
+                      <option value="newest">Sort by newest</option>
+                      <option value="oldest">Sort by oldest</option>
+                      <option value="highest">Highest total</option>
+                      <option value="lowest">Lowest total</option>
                     </select>
                   </div>
 
-                  <div className="space-y-3">
+                  <div className="overflow-hidden rounded-sm border border-[#EAE6DC] bg-white shadow-[0_8px_30px_rgba(16,45,37,0.035)]">
+                    <div className="flex items-center justify-between border-b border-[#EAE6DC] bg-[#FAF8F1] px-4 py-3 sm:px-5">
+                      <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#242822]/60">Order ledger</p>
+                      <span className="rounded-full bg-[#173F32]/8 px-2.5 py-1 text-[10px] font-bold text-[#173F32]">{filteredOrders.length} shown</span>
+                    </div>
                     {filteredOrders.length === 0 ? (
-                      <div className="rounded-sm bg-white border border-[#EAE6DC] p-12 text-center text-sm text-[#242822]/70">
-                        No matching orders found.
-                      </div>
+                      <div className="p-12 text-center text-sm text-[#242822]/65">No matching orders found. Try changing your filters.</div>
                     ) : (
-                      filteredOrders.map((order) => (
-                        <div
-                          key={order.id}
-                          className="rounded-sm bg-white border border-[#EAE6DC] p-5 space-y-3"
-                        >
-                          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                            <div>
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-serif text-xl font-semibold text-[#102D25]">
-                                  {order.orderNumber}
-                                </span>
-                                <button
-                                  type="button"
-                                  title="Click to toggle Paid / Unpaid"
-                                  aria-label={`Toggle payment status for ${order.orderNumber}`}
-                                  onClick={() =>
-                                    void handleUpdateOrder(order.orderNumber, {
-                                      paymentStatus:
-                                        order.paymentStatus === "paid" ? "unpaid" : "paid",
-                                    })
-                                  }
-                                  className={`rounded-sm px-3 py-0.5 text-xs font-bold transition-colors cursor-pointer ${
-                                    order.paymentStatus === "paid"
-                                      ? "bg-[#173F32] text-[#FAF8F1] hover:bg-[#102D25]"
-                                      : order.paymentStatus === "failed"
-                                      ? "bg-[#9E2A2B] text-white hover:bg-[#7F1D1D]"
-                                      : "bg-[#EDE6D8] text-[#102D25] hover:bg-[#e3dac7]"
-                                  }`}
-                                >
-                                  Payment: {order.paymentStatus.toUpperCase()}
-                                </button>
-                                <span className="text-xs font-semibold text-[#173F32]">
-                                  {formatKES(order.totalKes)}
-                                </span>
-                              </div>
-                              <p className="text-xs text-[#242822]/75 mt-1">
-                                {order.customerName} ({order.customerEmail} · {order.customerPhone}) —{" "}
-                                {order.estateArea}, {order.town}, {order.county}
-                              </p>
-                              <p className="text-xs text-[#242822]/65 mt-0.5">
-                                Items: {order.items.map((i) => `${i.weightLabel} × ${i.quantity}`).join(", ")}
-                              </p>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-2.5">
-                              <select
-                                aria-label={`Order status for ${order.orderNumber}`}
-                                value={order.status}
-                                onChange={(e) =>
-                                  void handleUpdateOrder(order.orderNumber, {
-                                    status: e.target.value as OrderStatus,
-                                  })
-                                }
-                                className="rounded-sm border border-[#173F32]/30 bg-[#FAF8F1] px-4 py-2.5 text-xs font-bold text-[#102D25]"
-                              >
-                                {ORDER_STATUSES.map((st) => (
-                                  <option key={st} value={st}>
-                                    {st}
-                                  </option>
-                                ))}
-                              </select>
-                              <Link
-                                href={`/orders/${order.orderNumber}`}
-                                className="min-h-10 inline-flex items-center rounded-sm border border-[#C5A46D]/50 px-4 text-xs font-bold text-[#102D25]"
-                              >
-                                View
-                              </Link>
-                            </div>
-                          </div>
+                      <>
+                        <div className="hidden grid-cols-[minmax(170px,1.1fr)_minmax(180px,1.2fr)_minmax(150px,1fr)_minmax(110px,.7fr)_minmax(120px,.8fr)_auto] gap-4 border-b border-[#EAE6DC] px-5 py-3 text-[10px] font-bold uppercase tracking-[0.12em] text-[#242822]/55 lg:grid">
+                          <span>Order</span><span>Customer</span><span>Status</span><span>Total</span><span>Date</span><span>Details</span>
                         </div>
-                      ))
+                        <div className="divide-y divide-[#F0EDE6]">
+                          {filteredOrders.map((order, index) => {
+                            const statusTone = order.status === "Delivered"
+                              ? "bg-[#E5F3E9] text-[#276641]"
+                              : order.status === "Cancelled"
+                              ? "bg-[#FBE9E7] text-[#9E2A2B]"
+                              : order.status === "Pending Payment"
+                              ? "bg-[#FFF2CC] text-[#80621F]"
+                              : "bg-[#E8F0EC] text-[#173F32]";
+                            const initials = order.customerName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
+                            return (
+                              <motion.div
+                                key={order.id}
+                                initial={{ opacity: 0, y: 5 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                transition={{ duration: 0.18, delay: Math.min(index * 0.025, 0.2) }}
+                                className="grid gap-3 px-4 py-4 transition-colors hover:bg-[#FCFBF8] sm:px-5 lg:grid-cols-[minmax(170px,1.1fr)_minmax(180px,1.2fr)_minmax(150px,1fr)_minmax(110px,.7fr)_minmax(120px,.8fr)_auto] lg:items-center lg:gap-4"
+                              >
+                                <div className="flex items-center justify-between gap-3 lg:block">
+                                  <div>
+                                    <span className="text-[9px] font-bold uppercase tracking-wider text-[#8B6A32] lg:hidden">Order</span>
+                                    <p className="font-mono text-sm font-semibold text-[#102D25]">{order.orderNumber}</p>
+                                  </div>
+                                  <p className="text-sm font-semibold tabular-nums text-[#102D25] lg:hidden">{formatKES(order.totalKes)}</p>
+                                </div>
+                                <div className="flex min-w-0 items-center gap-3">
+                                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#C5A46D]/30 bg-[#F5F0E4] text-[10px] font-bold text-[#173F32]">{initials || "C"}</span>
+                                  <div className="min-w-0">
+                                    <p className="truncate text-sm font-semibold text-[#102D25]">{order.customerName}</p>
+                                    <p className="truncate text-[11px] text-[#242822]/55">{order.customerEmail}</p>
+                                  </div>
+                                </div>
+                                <div className="flex items-center justify-between gap-3 lg:block">
+                                  <span className="text-[9px] font-bold uppercase tracking-wider text-[#242822]/45 lg:hidden">Status</span>
+                                  <div className="flex flex-wrap items-center justify-end gap-1.5 lg:justify-start">
+                                    <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${statusTone}`}>{order.status}</span>
+                                    <span className={`rounded-full px-2 py-1 text-[9px] font-semibold ${order.paymentStatus === "paid" ? "bg-[#173F32] text-white" : "bg-[#F2EFE8] text-[#625E54]"}`}>{order.paymentStatus}</span>
+                                  </div>
+                                </div>
+                                <p className="hidden text-sm font-semibold tabular-nums text-[#102D25] lg:block">{formatKES(order.totalKes)}</p>
+                                <p className="text-[11px] text-[#242822]/60 lg:text-sm">{new Date(order.createdAt).toLocaleDateString("en-KE", { day: "numeric", month: "short", year: "numeric" })}</p>
+                                <div className="flex items-center justify-between gap-2 border-t border-[#F0EDE6] pt-3 lg:border-0 lg:pt-0">
+                                  <select
+                                    aria-label={`Order status for ${order.orderNumber}`}
+                                    value={order.status}
+                                    onChange={(e) => void handleUpdateOrder(order.orderNumber, { status: e.target.value as OrderStatus })}
+                                    className="min-h-9 min-w-0 flex-1 rounded-sm border border-[#EAE6DC] bg-white px-2 text-[10px] font-semibold text-[#102D25] lg:hidden"
+                                  >
+                                    {ORDER_STATUSES.map((st) => <option key={st} value={st}>{st}</option>)}
+                                  </select>
+                                  <button type="button" onClick={() => setViewingOrder(order)} className="min-h-9 rounded-sm border border-[#C5A46D]/55 px-3 text-[10px] font-bold text-[#173F32] transition hover:border-[#173F32] hover:bg-[#F5F0E4]">View order</button>
+                                  <select
+                                    aria-label={`Order status for ${order.orderNumber}`}
+                                    value={order.status}
+                                    onChange={(e) => void handleUpdateOrder(order.orderNumber, { status: e.target.value as OrderStatus })}
+                                    className="hidden min-h-9 max-w-[150px] rounded-sm border border-[#EAE6DC] bg-white px-2 text-[10px] font-semibold text-[#102D25] lg:block"
+                                  >
+                                    {ORDER_STATUSES.map((st) => <option key={st} value={st}>{st}</option>)}
+                                  </select>
+                                </div>
+                              </motion.div>
+                            );
+                          })}
+                        </div>
+                      </>
                     )}
                   </div>
                 </div>
@@ -1452,7 +1753,15 @@ export function AdminClient() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#EDE6D8]">
-                        {customers.map((c) => (
+                        {filteredCustomers.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="px-5 py-10 text-center text-sm text-[#242822]/65">
+                              {globalSearch.trim()
+                                ? `No customers match “${globalSearch.trim()}”.`
+                                : "No customers found."}
+                            </td>
+                          </tr>
+                        ) : filteredCustomers.map((c) => (
                           <tr key={c.id}>
                             <td className="py-3.5 px-5 font-semibold text-[#102D25]">{c.name}</td>
                             <td className="py-3.5 px-5 text-xs">
@@ -1469,14 +1778,15 @@ export function AdminClient() {
                             <td className="py-3.5 px-5">
                               <button
                                 type="button"
-                                onClick={() =>
-                                  setSelectedCustomerEmail(
-                                    selectedCustomerEmail === c.email ? null : c.email
-                                  )
-                                }
+                                onClick={() => {
+                                  setCustomerOrderNumberFilter("");
+                                  setCustomerOrderDateFrom("");
+                                  setCustomerOrderDateTo("");
+                                  setSelectedCustomerEmail(c.email);
+                                }}
                                 className="text-xs font-bold text-[#173F32] underline cursor-pointer"
                               >
-                                {selectedCustomerEmail === c.email ? "Hide" : "View Orders"}
+                                View Orders
                               </button>
                             </td>
                           </tr>
@@ -1485,27 +1795,6 @@ export function AdminClient() {
                     </table>
                   </div>
 
-                  {selectedCustomerEmail && (
-                    <div className="rounded-sm bg-[#EDE6D8]/60 border border-[#C5A46D]/30 p-5 space-y-2">
-                      <h3 className="font-serif text-xl font-semibold text-[#102D25]">
-                        Orders for {selectedCustomerEmail}
-                      </h3>
-                      {orders.filter((o) => o.customerEmail === selectedCustomerEmail).length === 0 ? (
-                        <p className="text-xs text-[#242822]/70">No orders placed yet.</p>
-                      ) : (
-                        orders
-                          .filter((o) => o.customerEmail === selectedCustomerEmail)
-                          .map((o) => (
-                            <div key={o.id} className="text-xs flex justify-between py-1.5 border-b border-[#C5A46D]/20">
-                              <span>
-                                <strong>{o.orderNumber}</strong> · {o.status} ({o.paymentStatus})
-                              </span>
-                              <span className="font-semibold">{formatKES(o.totalKes)}</span>
-                            </div>
-                          ))
-                      )}
-                    </div>
-                  )}
                 </div>
               )}
 
@@ -1754,6 +2043,241 @@ export function AdminClient() {
           )}
         </div>
       </div>
+      {selectedCustomerEmail && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-[#102D25]/65 p-3 sm:p-6"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="customer-order-history-title"
+          onClick={() => setSelectedCustomerEmail(null)}
+        >
+          <section
+            className="max-h-[92vh] w-full max-w-5xl overflow-y-auto rounded-sm bg-[#FAF8F1] shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <header className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-[#EAE6DC] bg-[#FAF8F1] px-5 py-4 sm:px-7">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#8B6A32]">Customer transactions</p>
+                <h2 id="customer-order-history-title" className="mt-1 font-serif text-2xl font-semibold text-[#102D25]">
+                  {selectedHistoryCustomer?.name ?? selectedCustomerEmail}
+                </h2>
+                <p className="mt-1 text-sm text-[#242822]/65">{selectedCustomerEmail}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedCustomerEmail(null)}
+                aria-label="Close customer order history"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-sm border border-[#C5A46D]/40 text-[#102D25] hover:bg-[#EDE6D8]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </header>
+
+            <div className="space-y-5 px-5 py-5 sm:px-7 sm:py-6">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <label className="space-y-1 text-xs font-semibold text-[#242822]/75">
+                  Order number
+                  <input
+                    type="search"
+                    value={customerOrderNumberFilter}
+                    onChange={(event) => setCustomerOrderNumberFilter(event.target.value)}
+                    placeholder="Search order number"
+                    className="min-h-11 w-full rounded-sm border border-[#C5A46D]/40 bg-white px-3 text-sm font-normal text-[#242822]"
+                  />
+                </label>
+                <label className="space-y-1 text-xs font-semibold text-[#242822]/75">
+                  From date
+                  <input
+                    type="date"
+                    value={customerOrderDateFrom}
+                    onChange={(event) => setCustomerOrderDateFrom(event.target.value)}
+                    className="min-h-11 w-full rounded-sm border border-[#C5A46D]/40 bg-white px-3 text-sm font-normal text-[#242822]"
+                  />
+                </label>
+                <label className="space-y-1 text-xs font-semibold text-[#242822]/75">
+                  To date
+                  <input
+                    type="date"
+                    value={customerOrderDateTo}
+                    onChange={(event) => setCustomerOrderDateTo(event.target.value)}
+                    className="min-h-11 w-full rounded-sm border border-[#C5A46D]/40 bg-white px-3 text-sm font-normal text-[#242822]"
+                  />
+                </label>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 text-xs text-[#242822]/65">
+                <span>{customerHistoryOrders.length} transaction{customerHistoryOrders.length === 1 ? "" : "s"}</span>
+                {(customerOrderNumberFilter || customerOrderDateFrom || customerOrderDateTo) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomerOrderNumberFilter("");
+                      setCustomerOrderDateFrom("");
+                      setCustomerOrderDateTo("");
+                    }}
+                    className="font-bold text-[#173F32] underline"
+                  >
+                    Clear filters
+                  </button>
+                )}
+              </div>
+
+              <div className="overflow-x-auto rounded-sm border border-[#EAE6DC] bg-white">
+                {customerHistoryOrders.length === 0 ? (
+                  <p className="px-5 py-10 text-center text-sm text-[#242822]/65">
+                    {orders.some((order) => order.customerEmail === selectedCustomerEmail)
+                      ? "No orders match these filters."
+                      : "This customer has no orders yet."}
+                  </p>
+                ) : (
+                  <table className="w-full min-w-[760px] text-left text-sm">
+                    <thead className="bg-[#F7F6F2] text-[11px] uppercase tracking-wider text-[#242822]/60">
+                      <tr>
+                        <th className="px-4 py-3">Order / date</th>
+                        <th className="px-4 py-3">Items</th>
+                        <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3">Payment</th>
+                        <th className="px-4 py-3 text-right">Total</th>
+                        <th className="px-4 py-3">Details</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#F2EFE8]">
+                      {customerHistoryOrders.map((order) => (
+                        <tr key={order.id}>
+                          <td className="px-4 py-3">
+                            <p className="font-semibold text-[#102D25]">{order.orderNumber}</p>
+                            <p className="mt-0.5 text-xs text-[#242822]/60">
+                              {new Date(order.createdAt).toLocaleDateString("en-KE", {
+                                dateStyle: "medium",
+                                timeZone: "Africa/Nairobi",
+                              })}
+                            </p>
+                          </td>
+                          <td className="max-w-xs px-4 py-3 text-xs text-[#242822]/75">
+                            {order.items.map((item) => `${item.productName} (${item.weightLabel}) × ${item.quantity}`).join(", ")}
+                          </td>
+                          <td className="px-4 py-3 text-xs">{order.status}</td>
+                          <td className="px-4 py-3 text-xs uppercase">{order.paymentStatus}</td>
+                          <td className="px-4 py-3 text-right font-semibold tabular-nums">{formatKES(order.totalKes)}</td>
+                          <td className="px-4 py-3">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedCustomerEmail(null);
+                                setViewingOrder(order);
+                              }}
+                              className="text-xs font-bold text-[#173F32] underline"
+                            >
+                              Details
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+      {viewingOrder && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-[#102D25]/65 p-3 sm:p-6"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-order-details-title"
+          onClick={() => setViewingOrder(null)}
+        >
+          <section
+            className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-sm bg-[#FAF8F1] shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <header className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-[#EAE6DC] bg-[#FAF8F1] px-5 py-4 sm:px-7">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#8B6A32]">Order details</p>
+                <h2 id="admin-order-details-title" className="mt-1 font-serif text-2xl font-semibold text-[#102D25]">
+                  {viewingOrder.orderNumber}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingOrder(null)}
+                aria-label="Close order details"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-sm border border-[#C5A46D]/40 text-[#102D25] hover:bg-[#EDE6D8]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </header>
+
+            <div className="space-y-6 px-5 py-5 sm:px-7 sm:py-6">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="rounded-sm bg-[#173F32] px-3 py-1 font-bold text-white">{viewingOrder.status}</span>
+                <span className="rounded-sm bg-[#EDE6D8] px-3 py-1 font-bold text-[#102D25]">
+                  Payment: {viewingOrder.paymentStatus.toUpperCase()}
+                </span>
+                <span className="text-[#242822]/60">
+                  Placed {new Date(viewingOrder.createdAt).toLocaleString("en-KE", { dateStyle: "medium", timeStyle: "short" })}
+                </span>
+              </div>
+
+              <div className="grid gap-5 sm:grid-cols-2">
+                <section className="rounded-sm border border-[#EAE6DC] bg-white p-4">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#8B6A32]">Customer</h3>
+                  <p className="mt-2 font-semibold text-[#102D25]">{viewingOrder.customerName}</p>
+                  <p className="mt-1 break-all text-sm text-[#242822]/75">{viewingOrder.customerEmail}</p>
+                  <p className="mt-1 text-sm text-[#242822]/75">{viewingOrder.customerPhone}</p>
+                </section>
+                <section className="rounded-sm border border-[#EAE6DC] bg-white p-4">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#8B6A32]">Delivery</h3>
+                  <p className="mt-2 text-sm text-[#102D25]">
+                    {viewingOrder.estateArea}, {viewingOrder.town}, {viewingOrder.county}
+                  </p>
+                  <p className="mt-1 text-xs text-[#242822]/65">{viewingOrder.deliveryMethod.replaceAll("_", " ")}</p>
+                  {viewingOrder.deliveryInstructions && (
+                    <p className="mt-2 text-sm text-[#242822]/75">{viewingOrder.deliveryInstructions}</p>
+                  )}
+                </section>
+              </div>
+
+              <section>
+                <h3 className="mb-3 text-xs font-bold uppercase tracking-wider text-[#8B6A32]">Items</h3>
+                <div className="overflow-x-auto rounded-sm border border-[#EAE6DC] bg-white">
+                  <table className="w-full min-w-[520px] text-left text-sm">
+                    <thead className="bg-[#F7F6F2] text-[11px] uppercase tracking-wider text-[#242822]/60">
+                      <tr>
+                        <th className="px-4 py-3">Product</th>
+                        <th className="px-4 py-3 text-right">Qty</th>
+                        <th className="px-4 py-3 text-right">Unit price</th>
+                        <th className="px-4 py-3 text-right">Line total</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#F2EFE8]">
+                      {viewingOrder.items.map((item) => (
+                        <tr key={item.id}>
+                          <td className="px-4 py-3">
+                            <p className="font-semibold text-[#102D25]">{item.productName}</p>
+                            <p className="mt-0.5 text-xs text-[#242822]/60">{item.weightLabel}</p>
+                          </td>
+                          <td className="px-4 py-3 text-right tabular-nums">{item.quantity}</td>
+                          <td className="px-4 py-3 text-right tabular-nums">{formatKES(item.unitPriceKes)}</td>
+                          <td className="px-4 py-3 text-right font-semibold tabular-nums">{formatKES(item.lineTotalKes)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section className="ml-auto max-w-sm space-y-2 border-t border-[#EAE6DC] pt-4 text-sm">
+                <div className="flex justify-between gap-4"><span className="text-[#242822]/65">Subtotal</span><span>{formatKES(viewingOrder.subtotalKes)}</span></div>
+                <div className="flex justify-between gap-4"><span className="text-[#242822]/65">Delivery fee</span><span>{formatKES(viewingOrder.deliveryFeeKes)}</span></div>
+                <div className="flex justify-between gap-4 border-t border-[#EAE6DC] pt-3 font-bold text-[#102D25]"><span>Total</span><span>{formatKES(viewingOrder.totalKes)}</span></div>
+              </section>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }
@@ -1761,70 +2285,203 @@ export function AdminClient() {
 function SalesOverviewChart({
   series,
 }: {
-  series: { month: string; paidKes: number; pendingKes: number }[];
+  series: { label: string; sales: number; revenueKes: number }[];
 }) {
-  const maxVal = Math.max(
-    1,
-    ...series.map((s) => Math.max(s.paidKes, s.pendingKes))
-  );
-  const hasOrders = series.some((s) => s.paidKes > 0 || s.pendingKes > 0);
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const width = 900;
+  const height = 320;
+  const padding = { top: 28, right: 62, bottom: 46, left: 68 };
+  const plotWidth = width - padding.left - padding.right;
+  const plotHeight = height - padding.top - padding.bottom;
+  const revenueMax = Math.max(1, ...series.map((point) => point.revenueKes));
+  const salesMax = Math.max(1, ...series.map((point) => point.sales));
+  const points = series.map((point, index) => ({
+    ...point,
+    x: padding.left + (series.length <= 1 ? plotWidth / 2 : (index / (series.length - 1)) * plotWidth),
+    revenueY: padding.top + plotHeight - (point.revenueKes / revenueMax) * plotHeight,
+    salesY: padding.top + plotHeight - (point.sales / salesMax) * plotHeight,
+  }));
+  const makeCurve = (key: "revenueY" | "salesY") => {
+    if (points.length === 0) return "";
+    if (points.length === 1) return `M ${points[0].x} ${points[0][key]}`;
+    return points.reduce((path, point, index) => {
+      if (index === 0) return `M ${point.x} ${point[key]}`;
+      const previous = points[index - 1];
+      const midpoint = (previous.x + point.x) / 2;
+      return `${path} C ${midpoint} ${previous[key]}, ${midpoint} ${point[key]}, ${point.x} ${point[key]}`;
+    }, "");
+  };
+  const revenuePath = makeCurve("revenueY");
+  const salesPath = makeCurve("salesY");
+  const areaPath = points.length
+    ? `${revenuePath} L ${points[points.length - 1].x} ${padding.top + plotHeight} L ${points[0].x} ${padding.top + plotHeight} Z`
+    : "";
+  const activePoint = activeIndex === null ? null : points[activeIndex] ?? null;
+  const tickIndices = points.length <= 7
+    ? points.map((_, index) => index)
+    : Array.from(new Set([0, ...Array.from({ length: 5 }, (_, index) => Math.round((index + 1) * (points.length - 1) / 6)), points.length - 1]));
+
+  useEffect(() => {
+    setActiveIndex(points.length ? points.length - 1 : null);
+  }, [series]);
+
+  const selectAtPointer = (event: React.PointerEvent<SVGRectElement>) => {
+    if (!points.length) return;
+    const svgRect = event.currentTarget.ownerSVGElement?.getBoundingClientRect();
+    if (!svgRect || svgRect.width === 0) return;
+    const svgX = ((event.clientX - svgRect.left) / svgRect.width) * width;
+    const relativeX = Math.max(0, Math.min(1, (svgX - padding.left) / plotWidth));
+    setActiveIndex(Math.round(relativeX * (points.length - 1)));
+  };
+
+  const formatCompactKes = (value: number) => {
+    if (value >= 1_000_000) return `KES ${(value / 1_000_000).toFixed(1)}M`;
+    if (value >= 10_000) return `KES ${(value / 1_000).toFixed(0)}k`;
+    if (value >= 1_000) return `KES ${(value / 1_000).toFixed(1)}k`;
+    return `KES ${Math.round(value)}`;
+  };
 
   return (
-    <div className="mt-6">
-      <div className="relative h-52 flex items-end gap-2 sm:gap-3 pt-4 pb-2 border-b border-[#F2EFE8]">
-        {/* Horizontal dashed gridlines */}
-        <div className="absolute inset-0 flex flex-col justify-between pointer-events-none pb-6">
-          {[0, 1, 2, 3, 4].map((line) => (
-            <div key={line} className="w-full border-t border-dashed border-[#EAE6DC]" />
-          ))}
+    <div className="mt-5">
+      <div className="mb-3 flex min-h-12 items-center justify-between gap-4 rounded-sm bg-[#F7F6F2] px-4 py-2.5">
+        <div aria-live="polite" className="min-w-0 text-xs">
+          {activePoint ? (
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={`${activePoint.label}-${activePoint.sales}-${activePoint.revenueKes}`}
+                initial={{ opacity: 0, y: 5 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.16 }}
+                className="flex flex-wrap items-center gap-x-4 gap-y-1"
+              >
+                <span className="font-bold text-[#102D25]">{activePoint.label}</span>
+                <span className="text-[#173F32]">Revenue <strong>{formatKES(activePoint.revenueKes)}</strong></span>
+                <span className="text-[#8B6A32]">Sales <strong>{activePoint.sales.toLocaleString()} units</strong></span>
+              </motion.div>
+            </AnimatePresence>
+          ) : (
+            <span className="text-[#242822]/60">Move over the chart to inspect a period.</span>
+          )}
         </div>
-
-        {series.map((point) => {
-          const paidHeight = hasOrders ? Math.max(6, Math.round((point.paidKes / maxVal) * 100)) : 6;
-          const pendingHeight = hasOrders
-            ? Math.max(6, Math.round((point.pendingKes / maxVal) * 100))
-            : 4;
-          return (
-            <div
-              key={point.month}
-              className="relative z-10 flex-1 flex flex-col items-center justify-end h-full group"
-              title={`${point.month}: Paid ${formatKES(point.paidKes)} | Pending ${formatKES(point.pendingKes)}`}
-            >
-              <div className="flex items-end gap-1 h-[155px] w-full justify-center">
-                <div
-                  style={{ height: `${paidHeight}%` }}
-                  className="w-2.5 sm:w-3 rounded-t-xs bg-gradient-to-t from-[#173F32] to-[#3B7B65] transition-all duration-300"
-                />
-                <div
-                  style={{ height: `${pendingHeight}%` }}
-                  className="w-2.5 sm:w-3 rounded-t-xs bg-gradient-to-t from-[#C5A46D] to-[#E6CE9E] transition-all duration-300"
-                />
-              </div>
-              <span className="mt-2 text-[11px] font-medium text-[#242822]/60">
-                {point.month}
-              </span>
-            </div>
-          );
-        })}
+        <span className="hidden shrink-0 text-[10px] uppercase tracking-wider text-[#242822]/45 sm:inline">Revenue left · Units right</span>
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[#242822]/75">
-        <div className="flex items-center gap-5">
-          <span className="inline-flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#173F32]" aria-hidden="true" />
-            Paid Revenue
-          </span>
-          <span className="inline-flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#C5A46D]" aria-hidden="true" />
-            Pending Order Value
-          </span>
+      {series.length === 0 ? (
+        <div className="flex h-64 items-center justify-center rounded-sm border border-dashed border-[#EAE6DC] text-sm text-[#242822]/55">
+          Sales history will appear here as orders are recorded.
         </div>
-        {!hasOrders && (
-          <span className="text-[11px] text-[#242822]/55">
-            Live chart updates automatically as customer orders are placed.
-          </span>
-        )}
-      </div>
+      ) : (
+        <div className="w-full overflow-hidden rounded-sm">
+          <svg
+            viewBox={`0 0 ${width} ${height}`}
+            preserveAspectRatio="none"
+            className="h-56 w-full select-none sm:h-64"
+            role="img"
+            aria-label="Interactive sales and revenue chart. Hover over the chart to inspect each period."
+          >
+            <defs>
+              <linearGradient id="revenue-area-gradient" x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0%" stopColor="#173F32" stopOpacity="0.18" />
+                <stop offset="100%" stopColor="#173F32" stopOpacity="0.01" />
+              </linearGradient>
+              <linearGradient id="revenue-line-gradient" x1="0" x2="1" y1="0" y2="0">
+                <stop offset="0%" stopColor="#4D7C6B" />
+                <stop offset="100%" stopColor="#173F32" />
+              </linearGradient>
+            </defs>
+
+            {[0, 1, 2, 3].map((step) => {
+              const ratio = step / 3;
+              const y = padding.top + plotHeight - ratio * plotHeight;
+              return (
+                <g key={step}>
+                  <line x1={padding.left} x2={width - padding.right} y1={y} y2={y} stroke="#EAE6DC" strokeDasharray="4 7" />
+                  <text x={padding.left - 10} y={y + 4} textAnchor="end" className="fill-[#7A7C76] text-[11px]">
+                    {formatCompactKes(revenueMax * ratio)}
+                  </text>
+                  <text x={width - padding.right + 10} y={y + 4} textAnchor="start" className="fill-[#9A7A43] text-[11px]">
+                    {Math.round(salesMax * ratio).toLocaleString()}
+                  </text>
+                </g>
+              );
+            })}
+
+            {activePoint && (
+              <line
+                x1={activePoint.x}
+                x2={activePoint.x}
+                y1={padding.top}
+                y2={padding.top + plotHeight}
+                stroke="#9A9D96"
+                strokeDasharray="4 5"
+                opacity="0.65"
+              />
+            )}
+
+            <motion.path
+              d={areaPath}
+              fill="url(#revenue-area-gradient)"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.45 }}
+            />
+            <motion.path
+              d={revenuePath}
+              fill="none"
+              stroke="url(#revenue-line-gradient)"
+              strokeWidth="4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              initial={{ pathLength: 0 }}
+              animate={{ pathLength: 1 }}
+              transition={{ duration: 0.8, ease: "easeOut" }}
+            />
+            <motion.path
+              d={salesPath}
+              fill="none"
+              stroke="#C5A46D"
+              strokeWidth="3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeDasharray="7 6"
+              initial={{ pathLength: 0 }}
+              animate={{ pathLength: 1 }}
+              transition={{ duration: 0.8, delay: 0.08, ease: "easeOut" }}
+            />
+
+            {points.map((point, index) => (
+              <g key={`${point.label}-${index}`}>
+                <circle cx={point.x} cy={point.revenueY} r={activeIndex === index ? 6 : 4} fill="#173F32" stroke="white" strokeWidth="2" />
+                <circle cx={point.x} cy={point.salesY} r={activeIndex === index ? 6 : 4} fill="#C5A46D" stroke="white" strokeWidth="2" />
+                <text
+                  x={point.x}
+                  y={height - 14}
+                  textAnchor="middle"
+                  className="fill-[#70736D] text-[11px]"
+                >
+                  {tickIndices.includes(index) ? point.label : ""}
+                </text>
+              </g>
+            ))}
+
+            <rect
+              x={padding.left}
+              y={padding.top}
+              width={plotWidth}
+              height={plotHeight}
+              fill="transparent"
+              onPointerMove={selectAtPointer}
+              onPointerLeave={() => setActiveIndex(null)}
+            />
+          </svg>
+          <div className="flex flex-wrap gap-x-6 gap-y-2 border-t border-[#F2EFE8] px-2 pt-3 text-xs text-[#242822]/75">
+            <span className="inline-flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-[#173F32]" />Paid revenue</span>
+            <span className="inline-flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-[#C5A46D]" />Units sold</span>
+            <span className="ml-auto hidden text-[10px] text-[#242822]/45 sm:inline">Hover or touch the graph for exact values</span>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
